@@ -9,7 +9,6 @@
 	let x = 0,
 		y = 0;
 	let pointer = $state<number | null>(null);
-	let showingAbout = $state(false);
 	let wave = 0;
 	let lastX = 0,
 		lastY = 0;
@@ -41,7 +40,7 @@
 	});
 
 	$effect(() => {
-		if (!playing || !ready || showingAbout || pointer !== null) return;
+		if (!playing || !ready || pointer !== null) return;
 		let previous = performance.now();
 		let frame = requestAnimationFrame(animate);
 		function animate(now: number) {
@@ -115,7 +114,6 @@
 		<button
 			onclick={() => {
 				about.showModal();
-				showingAbout = true;
 			}}>About</button
 		>
 	</header>
@@ -130,7 +128,7 @@
 		></canvas>
 	</div>
 </main>
-<dialog onclose={() => (showingAbout = false)} bind:this={about} aria-label="About Ólafur Bjarki">
+<dialog bind:this={about} aria-label="About Ólafur Bjarki">
 	<form method="dialog">
 		<button
 			>Close <svg width="16" height="16" viewBox="0 0 16 16"><path d="m3 3 10 10M3 13 13 3" /></svg
