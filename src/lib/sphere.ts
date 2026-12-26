@@ -1,31 +1,28 @@
-const inks = ['#ff0000', '#00ff00', '#0000ff'];
 const { sin, cos, PI } = Math;
 
 export function renderer(canvas: HTMLCanvasElement) {
-	const ctx = canvas.getContext('2d', { alpha: false });
+	const ctx = canvas.getContext('2d');
 	if (!ctx) return;
 
-	// Grade the overlapping inks once per grain sample. Multiplying by the
-	// resulting texture preserves true black without reading pixels back per frame.
+	// Put grain in the ink itself. A full-canvas multiply can expose the
+	// opaque noise tile in the gaps between strokes on mobile Safari.
 	const density = [112, 158, 189, 213, 232, 247, 255, 255];
-	const lut = density.map((value) => [
-		value,
-		Math.round(value * 0.98),
-		Math.min(255, value + 9),
-		255
-	]);
+	const lut = density.map((value) => [value, Math.round(value * 0.98), Math.min(255, value + 9)]);
 	const tile = document.createElement('canvas');
 	tile.width = tile.height = 256;
 	const surface = tile.getContext('2d')!;
-	const texture = surface.createImageData(tile.width, tile.height);
-	// Seed the grain so resizing or revisiting the page never causes a flash.
-	let seed = 171;
-	for (let i = 0; i < texture.data.length; i += 4) {
-		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-		texture.data.set(lut[seed >>> 29], i);
-	}
-	surface.putImageData(texture, 0, 0);
-	const grain = ctx.createPattern(tile, 'repeat');
+	const inks = ['#ff0000', '#00ff00', '#0000ff'].map((color, channel) => {
+		// Seed all three inks identically to keep grain neutral at intersections.
+		let seed = 171;
+		const ink = surface.createImageData(tile.width, tile.height);
+		for (let i = 0; i < ink.data.length; i += 4) {
+			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+			ink.data[i + channel] = lut[seed >>> 29][channel];
+			ink.data[i + 3] = 255;
+		}
+		surface.putImageData(ink, 0, 0);
+		return ctx.createPattern(tile, 'repeat') ?? color;
+	});
 
 	return {
 		draw(x: number, y: number, wave = 0) {
@@ -40,7 +37,8 @@ export function renderer(canvas: HTMLCanvasElement) {
 				height = cos(tilt);
 			const horizontal = cos(roll),
 				vertical = sin(roll);
-			ctx.clearRect(0, 0, canvas.width, canvas.height);
+			ctx.fillStyle = '#000';
+			ctx.fillRect(0, 0, canvas.width, canvas.height);
 			ctx.save();
 			ctx.translate(canvas.width * 0.49, radius * 1.09);
 			ctx.scale(radius, radius);
@@ -95,18 +93,13 @@ export function renderer(canvas: HTMLCanvasElement) {
 				const offset = ((channel - 1) * 4.7) / Math.max(68, count);
 				ctx.save();
 				ctx.translate(offset, offset * 0.92);
+				// Keep the texture fixed in device pixels as the paths move.
+				if (typeof color !== 'string') color.setTransform(ctx.getTransform().inverse());
 				ctx.strokeStyle = color;
 				ctx.stroke(rings);
 				ctx.restore();
 			});
 			ctx.restore();
-			if (grain) {
-				ctx.save();
-				ctx.globalCompositeOperation = 'multiply';
-				ctx.fillStyle = grain;
-				ctx.fillRect(0, 0, canvas.width, canvas.height);
-				ctx.restore();
-			}
 		}
 	};
 }
