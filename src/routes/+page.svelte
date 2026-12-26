@@ -1,324 +1,281 @@
 <script lang="ts">
-	import cute from '$lib/cute.jpeg';
-	import katla from '$lib/katla.jpeg';
-	import katla2 from '$lib/katla2.jpeg';
-	import harpa from '$lib/harpa.jpeg';
-	import pirate from '$lib/pirate.jpeg';
-	import { fade } from 'svelte/transition';
+	import { onMount } from 'svelte';
+	import { renderer } from '$lib/sphere';
 
-	const images = [cute, katla, katla2, harpa, pirate];
-	let selectedImage: string | null = null;
-	let currentImageIndex = 0;
+	let canvas: HTMLCanvasElement;
+	let about: HTMLDialogElement;
+	let ready = $state(false);
+	let playing = $state(false);
+	let x = 0,
+		y = 0;
+	let pointer = $state<number | null>(null);
+	let showingAbout = $state(false);
+	let wave = 0;
+	let lastX = 0,
+		lastY = 0;
+	let render = () => {};
 
-	function openModal(imageSrc: string) {
-		selectedImage = imageSrc;
-		currentImageIndex = images.indexOf(imageSrc);
-	}
+	onMount(() => {
+		const motion = matchMedia('(prefers-reduced-motion: reduce)');
+		playing = !motion.matches;
+		const stop = () => {
+			if (motion.matches) playing = false;
+		};
+		motion.addEventListener('change', stop);
+		const scene = renderer(canvas);
 
-	function closeModal() {
-		selectedImage = null;
-	}
-
-	let isTransitioning = false;
-
-	async function nextImage() {
-		if (isTransitioning) return;
-		isTransitioning = true;
-
-		// Start fade out
-		await new Promise((resolve) => setTimeout(resolve, 300));
-
-		// Change image
-		currentImageIndex = (currentImageIndex + 1) % images.length;
-		selectedImage = images[currentImageIndex];
-
-		// Complete transition
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		isTransitioning = false;
-	}
-
-	async function prevImage() {
-		if (isTransitioning) return;
-		isTransitioning = true;
-
-		// Start fade out
-		await new Promise((resolve) => setTimeout(resolve, 300));
-
-		// Change image
-		currentImageIndex = (currentImageIndex - 1 + images.length) % images.length;
-		selectedImage = images[currentImageIndex];
-
-		// Complete transition
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		isTransitioning = false;
-	}
-
-	function handleKeydown(event: KeyboardEvent) {
-		if (!selectedImage) return;
-
-		if (event.key === 'Escape') {
-			closeModal();
-		} else if (event.key === 'ArrowRight') {
-			nextImage();
-		} else if (event.key === 'ArrowLeft') {
-			prevImage();
+		render = () => scene?.draw(x, y, wave);
+		function resize() {
+			const size = Math.min(2048, Math.round(canvas.clientWidth * Math.max(2, devicePixelRatio)));
+			canvas.width = size;
+			canvas.height = Math.round(size * 1.25);
+			render();
+			ready = !!scene;
 		}
+		const observer = new ResizeObserver(resize);
+		observer.observe(canvas);
+		return () => {
+			observer.disconnect();
+			motion.removeEventListener('change', stop);
+		};
+	});
+
+	$effect(() => {
+		if (!playing || !ready || showingAbout || pointer !== null) return;
+		let previous = performance.now();
+		let frame = requestAnimationFrame(animate);
+		function animate(now: number) {
+			const seconds = Math.max(0, Math.min(now - previous, 60)) / 1000;
+			previous = now;
+			x += seconds * 0.08;
+			wave += seconds * 0.82;
+			render();
+			frame = requestAnimationFrame(animate);
+		}
+		return () => cancelAnimationFrame(frame);
+	});
+
+	function start(event: PointerEvent) {
+		if (pointer !== null || event.button !== 0) return;
+		canvas.setPointerCapture(event.pointerId);
+		pointer = event.pointerId;
+		lastX = event.clientX;
+		lastY = event.clientY;
+	}
+	function drag(event: PointerEvent) {
+		if (pointer !== event.pointerId) return;
+		const gain = 3 / canvas.clientWidth;
+		x += (event.clientX - lastX) * gain;
+		y -= (event.clientY - lastY) * gain;
+		lastX = event.clientX;
+		lastY = event.clientY;
+		render();
+	}
+	function turn(event: KeyboardEvent) {
+		if (!ready || about.open) return;
+		if (event.key === ' ' && event.target === document.body) {
+			event.preventDefault();
+			if (!event.repeat) playing = !playing;
+			return;
+		}
+		switch (event.key) {
+			case 'ArrowRight':
+				x += 0.13;
+				break;
+			case 'ArrowLeft':
+				x -= 0.13;
+				break;
+			case 'ArrowUp':
+				y += 0.13;
+				break;
+			case 'ArrowDown':
+				y -= 0.13;
+				break;
+			default:
+				return;
+		}
+		event.preventDefault();
+		render();
 	}
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
+<svelte:head>
+	<title>Ólafur Bjarki</title>
+	<meta
+		name="description"
+		content="An interactive sphere by Ólafur Bjarki, musician and instrument maker at Genki."
+	/>
+	<meta name="theme-color" content="#000000" />
+</svelte:head>
+<svelte:window onkeydown={turn} />
 
-<div class="bg-white lg:h-screen lg:overflow-hidden">
-	<main class="isolate lg:h-full">
-		<!-- Hero section -->
-		<div class="relative isolate -z-10 lg:h-full">
-			<svg
-				aria-hidden="true"
-				class="absolute inset-x-0 top-0 -z-10 h-256 w-full mask-[radial-gradient(32rem_32rem_at_center,white,transparent)] stroke-gray-200"
-			>
-				<defs>
-					<pattern
-						id="1f932ae7-37de-4c0a-a8b0-a6e3b4d44b84"
-						width="200"
-						height="200"
-						x="50%"
-						y="-1"
-						patternUnits="userSpaceOnUse"
-					>
-						<path d="M.5 200V.5H200" fill="none" />
-					</pattern>
-				</defs>
-			</svg>
-			<div
-				aria-hidden="true"
-				class="absolute top-0 right-0 left-1/2 -z-10 -ml-24 transform-gpu overflow-hidden blur-3xl lg:ml-24 xl:ml-48"
-			>
-				<div
-					class="animate-float aspect-801/1036 w-200.25 bg-linear-to-tr from-[#9009f0] to-[#034865] opacity-50"
-					style="clip-path: polygon(63.1% 29.5%, 100% 17.1%, 76.6% 3%, 48.4% 0%, 44.6% 4.7%, 54.5% 25.3%, 59.8% 49%, 55.2% 57.8%, 44.4% 57.2%, 27.8% 47.9%, 35.1% 81.5%, 0% 97.7%, 39.2% 100%, 35.2% 81.4%, 97.2% 52.8%, 63.1% 29.5%)"
-				></div>
-			</div>
-			<div class="overflow-hidden lg:h-full">
-				<div
-					class="mx-auto max-w-7xl px-6 pt-36 pb-32 sm:pt-60 lg:flex lg:h-full lg:items-center lg:px-8 lg:pt-32 lg:pb-8"
-				>
-					<div class="mx-auto max-w-2xl gap-x-14 lg:mx-0 lg:flex lg:max-w-none lg:items-center">
-						<div class="relative w-full lg:max-w-xl lg:shrink-0 xl:max-w-2xl">
-							<h1
-								class="text-5xl font-semibold tracking-tight text-pretty text-gray-900 sm:text-7xl"
-							>
-								Ólafur Bjarki
-							</h1>
-							<p
-								class="mt-8 text-lg font-medium text-pretty text-gray-500 sm:max-w-md sm:text-xl/8 lg:max-w-none [&>a]:font-bold [&>a]:whitespace-nowrap [&>a]:hover:underline"
-							>
-								These days I'm focused on my company <a
-									href="https://genki.is"
-									target="_blank"
-									rel="noopener noreferrer">Genki</a
-								>, top of mind is finalizing
-								<a
-									href="https://www.youtube.com/watch?v=2c85TVuPOm4"
-									target="_blank"
-									rel="noopener noreferrer">Katla 🌋</a
-								>
-								polyphonic synthesizer inspired by Icelandic volcanos. In the past I've
-								<a
-									href="https://open.spotify.com/artist/4WGn9awkSk0kpJyAuTjuwq"
-									target="_blank"
-									rel="noopener noreferrer">released and performed my own music</a
-								>,
-								<a
-									href="https://pure.qub.ac.uk/en/prizes/dafx-best-paper-award"
-									target="_blank"
-									rel="noopener noreferrer">published papers</a
-								>,
-								<a
-									href="https://music.youtube.com/channel/UCRZreIpmPcDACs6TKnRXOmg"
-									target="_blank"
-									rel="noopener noreferrer">sung in choirs</a
-								>,
-								<a href="https://www.improvisland.is/" target="_blank" rel="noopener noreferrer"
-									>performed improv comedy</a
-								>, created the
-								<a
-									href="https://www.youtube.com/watch?v=8MNToJ-3vSw"
-									target="_blank"
-									rel="noopener noreferrer">Wave ring for musicians</a
-								>, explored the
-								<a
-									href="https://x.com/olafurbogason/status/1638518966980157440"
-									target="_blank"
-									rel="noopener noreferrer">future of HCI</a
-								>, programmed a
-								<a href="https://hvaderibio.is" target="_blank" rel="noopener noreferrer"
-									>bunch of websites</a
-								>
-								and worked on
-								<a
-									href="https://github.com/multivac61/fod-oracle"
-									target="_blank"
-									rel="noopener noreferrer">tooling for the Nix ecosystem</a
-								>. I've also been lucky to live and travel all over, including Japan, Hong Kong,
-								Tibet, China, USA, Canada, Germany, Eswatini, Thailand, Vietnam, South Korea South
-								Africa...
-								<br />
-							</p>
-							<p
-								class="mt-8 text-lg font-medium text-pretty text-gray-500 sm:max-w-md sm:text-xl/8 lg:max-w-none [&>a]:font-bold [&>a]:whitespace-nowrap [&>a]:hover:underline"
-							>
-								Writing this short bio makes me grateful to have had so many opportunites to create
-								and experience life.
-							</p>
-						</div>
-						<div
-							class="mt-14 flex justify-end gap-10 sm:-mt-44 sm:justify-start sm:pl-20 lg:mt-0 lg:pl-0"
-						>
-							<div
-								class="ml-auto w-44 flex-none space-y-8 pt-32 sm:ml-0 sm:w-64 sm:pt-80 lg:order-last lg:pt-36 xl:order-0 xl:pt-80"
-							>
-								<div class="relative">
-									<button
-										type="button"
-										class="aspect-2/3 w-full cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-lg"
-										on:click={() => openModal(cute)}
-									>
-										<img
-											src={cute}
-											alt="From a recent photoshoot"
-											class="aspect-2/3 w-full rounded-xl object-cover"
-										/>
-									</button>
-									<div class="pointer-events-none absolute inset-0 rounded-xl"></div>
-								</div>
-							</div>
-							<div class="mr-auto w-44 flex-none space-y-8 sm:mr-0 sm:w-64 sm:pt-52 lg:pt-36">
-								<div class="relative">
-									<button
-										type="button"
-										class="aspect-2/3 w-full cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-lg"
-										on:click={() => openModal(katla)}
-									>
-										<img
-											src={katla}
-											alt="The Katla synthesizer"
-											class="aspect-2/3 w-full rounded-xl object-cover"
-										/>
-									</button>
-									<div class="pointer-events-none absolute inset-0 rounded-xl"></div>
-								</div>
-								<div class="relative">
-									<button
-										type="button"
-										class="aspect-2/3 w-full cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-lg"
-										on:click={() => openModal(katla2)}
-									>
-										<img
-											src={katla2}
-											alt="From Genki's 10 year anniversary concert. Me and my beautiful girlfriend Andrea in the background."
-											class="aspect-2/3 w-full rounded-xl object-cover"
-										/>
-									</button>
-									<div class="pointer-events-none absolute inset-0 rounded-xl"></div>
-								</div>
-							</div>
-							<div class="w-44 flex-none space-y-8 pt-32 sm:w-64 sm:pt-0">
-								<div class="relative">
-									<button
-										type="button"
-										class="aspect-2/3 w-full cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-lg"
-										on:click={() => openModal(harpa)}
-									>
-										<img
-											src={harpa}
-											alt=""
-											class="aspect-2/3 w-full rounded-xl object-cover object-left"
-										/>
-									</button>
-									<div class="pointer-events-none absolute inset-0 rounded-xl"></div>
-								</div>
-								<div class="relative">
-									<button
-										type="button"
-										class="aspect-2/3 w-full cursor-pointer rounded-xl border-0 bg-transparent p-0 shadow-lg"
-										on:click={() => openModal(pirate)}
-									>
-										<img src={pirate} alt="" class="aspect-2/3 w-full rounded-xl object-cover" />
-									</button>
-									<div class="pointer-events-none absolute inset-0 rounded-xl"></div>
-								</div>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
-	</main>
-</div>
-
-{#if selectedImage}
-	<div
-		class="bg-opacity-75 fixed inset-0 z-50 flex items-center justify-center bg-black p-4"
-		on:click={closeModal}
-		on:keydown={(e) => e.key === 'Enter' && closeModal()}
-		role="dialog"
-		aria-modal="true"
-		tabindex="-1"
-		transition:fade={{ duration: 400 }}
-	>
-		<div class="relative max-h-full max-w-full" transition:fade={{ duration: 300, delay: 100 }}>
-			<div
-				class="max-h-screen max-w-full rounded-lg"
-				on:click|stopPropagation
-				on:keydown|stopPropagation
-				role="button"
-				tabindex="0"
-			>
-				<img
-					src={selectedImage}
-					alt=""
-					class="max-h-screen max-w-full rounded-lg object-contain transition-opacity duration-200"
-					class:opacity-0={isTransitioning}
-				/>
-			</div>
-			<button
-				class="bg-opacity-50 absolute top-4 right-4 flex h-8 w-8 items-center justify-center rounded-full bg-black text-white transition-all duration-200 hover:text-gray-300"
-				class:opacity-0={isTransitioning}
-				on:click={closeModal}
-				aria-label="Close modal"
-			>
-				<svg
-					width="16"
-					height="16"
-					viewBox="0 0 24 24"
-					fill="none"
-					xmlns="http://www.w3.org/2000/svg"
-				>
-					<path
-						d="M18 6L6 18M6 6L18 18"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					/>
-				</svg>
-			</button>
-		</div>
+<main>
+	<header>
+		<button
+			onclick={() => {
+				about.showModal();
+				showingAbout = true;
+			}}>About</button
+		>
+	</header>
+	<div class="orb">
+		<canvas
+			bind:this={canvas}
+			class:ready
+			onpointerdown={start}
+			onpointermove={drag}
+			onlostpointercapture={() => (pointer = null)}
+			aria-label="A grainy sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
+		></canvas>
 	</div>
-{/if}
+</main>
+<dialog onclose={() => (showingAbout = false)} bind:this={about} aria-label="About Ólafur Bjarki">
+	<form method="dialog">
+		<button
+			>Close <svg width="16" height="16" viewBox="0 0 16 16"><path d="m3 3 10 10M3 13 13 3" /></svg
+			></button
+		>
+	</form>
+	<p>
+		I’m Ólafur Bjarki. At
+		<a href="https://genki.is">Genki</a>, I make instruments like
+		<a href="https://www.youtube.com/watch?v=2c85TVuPOm4">Katla</a>, a polyphonic synthesizer
+		inspired by Icelandic volcanoes, and
+		<a href="https://www.youtube.com/watch?v=8MNToJ-3vSw">Wave</a>, a ring for musicians.
+	</p>
+	<p>
+		I’ve also released <a href="https://open.spotify.com/artist/4WGn9awkSk0kpJyAuTjuwq"
+			>my own music</a
+		>, sung in <a href="https://music.youtube.com/channel/UCRZreIpmPcDACs6TKnRXOmg">choirs</a>,
+		performed <a href="https://www.improvisland.is/">improv</a> and published
+		<a href="https://pure.qub.ac.uk/en/prizes/dafx-best-paper-award">research</a>.
+	</p>
+	<p>
+		Other interests include <a href="https://x.com/olafurbogason/status/1638518966980157440"
+			>human-computer interaction</a
+		>, building <a href="https://hvaderibio.is">websites</a> and writing
+		<a href="https://github.com/multivac61/fod-oracle">tools for Nix</a>.
+	</p>
+</dialog>
 
 <style>
-	@keyframes float {
-		0%,
-		100% {
-			transform: translateY(0px) translateX(0px) rotate(0deg);
-		}
-		50% {
-			transform: translateY(-80px) translateX(-120px) rotate(6deg);
-		}
+	:global(body) {
+		background: black;
+		color: #f6f6f6;
+		font-family: Inter, 'Inter fallback', Arial, sans-serif;
+		font-kerning: normal;
+		font-weight: 300;
+		-webkit-font-smoothing: antialiased;
+	}
+	main {
+		height: 100vh;
+		height: 100dvh;
+		display: grid;
+		place-items: center;
+		grid-template-rows: auto minmax(0, 1fr) 44px;
+		padding-top: max(var(--edge), env(safe-area-inset-top));
+		padding-bottom: max(var(--edge), env(safe-area-inset-bottom));
+		padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+		row-gap: 8px;
+		position: relative;
+		--space: clamp(18px, 3.6vw, 64px);
+		--edge: min(3.4vh, 36px);
+	}
+	header {
+		justify-self: end;
+		margin-right: var(--space);
+	}
+	header button {
+		min-width: 4.5em;
+		justify-content: flex-end;
 	}
 
-	.animate-float {
-		animation: float 6s ease-in-out infinite;
+	button {
+		display: flex;
+		align-items: center;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		min-height: 44px;
+		justify-content: center;
+		gap: 9px;
+	}
+	@media (hover: hover) and (pointer: fine) {
+		button:hover {
+			color: #bbb;
+		}
+	}
+	button:focus-visible,
+	a:focus-visible {
+		outline: 2px solid #bcdcff;
+		outline-offset: 2px;
+	}
+	button:active {
+		opacity: 0.65;
+	}
+	svg {
+		flex-shrink: 0;
+		stroke: currentColor;
+		stroke-width: 1.5;
+		fill: none;
+	}
+	.orb {
+		width: auto;
+		height: 100%;
+		max-width: min(96vw, 64dvh);
+		max-height: min(120vw, 80dvh);
+		aspect-ratio: 4 / 5;
+		position: relative;
+		background: url('../lib/sphere.webp') center / cover;
+	}
+	canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+		pointer-events: none;
+		touch-action: pinch-zoom;
+		cursor: grab;
+	}
+	canvas.ready {
+		opacity: 1;
+		pointer-events: auto;
+	}
+	canvas:active {
+		cursor: grabbing;
+	}
+	dialog {
+		overflow-wrap: anywhere;
+		background: #080808;
+		color: white;
+		margin: auto;
+		width: min(92%, 560px);
+		padding: 0 32px 36px;
+		overscroll-behavior: contain;
+		scroll-padding-top: 64px;
+		max-height: calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+		border: 1px solid #333;
+	}
+	dialog::backdrop {
+		background: #000c;
+	}
+	form {
+		position: sticky;
+		top: 0;
+		background: #080808;
+		padding-top: 12px;
+		display: flex;
+		justify-content: flex-end;
+	}
+	dialog p {
+		margin-top: 1em;
+		font-size: clamp(17px, 2vw, 21px);
+		line-height: 1.5;
+	}
+	a {
+		text-decoration: underline;
+		text-underline-offset: 4px;
 	}
 </style>

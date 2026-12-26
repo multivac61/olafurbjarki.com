@@ -1,1 +1,16 @@
 @import 'tailwindcss';
+
+@font-face {
+	font-family: Inter;
+	src: url('/fonts/inter.woff2') format('woff2');
+	font-weight: 100 900;
+	font-display: swap;
+}
+
+/* Match the width of the name in Inter Light during a cold font load. */
+@font-face {
+	font-family: 'Inter fallback';
+	src: local('Arial');
+	size-adjust: 103.26%;
+	font-weight: 300;
+}
