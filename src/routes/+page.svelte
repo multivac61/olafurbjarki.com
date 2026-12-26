@@ -111,6 +111,7 @@
 
 <main>
 	<header>
+		<h1>Ólafur Bjarki</h1>
 		<button
 			onclick={() => {
 				about.showModal();
@@ -182,8 +183,16 @@
 		--edge: min(3.4vh, 36px);
 	}
 	header {
-		justify-self: end;
-		margin-right: var(--space);
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 4px 12px;
+		width: calc(100% - 2 * var(--space));
+	}
+	h1 {
+		font-size: 17px;
+		font-weight: 300;
 	}
 	header button {
 		min-width: 4.5em;
