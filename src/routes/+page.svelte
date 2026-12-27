@@ -124,7 +124,7 @@
 			onpointerdown={start}
 			onpointermove={drag}
 			onlostpointercapture={() => (pointer = null)}
-			aria-label="A grainy sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
+			aria-label="A sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
 		></canvas>
 	</div>
 </main>
