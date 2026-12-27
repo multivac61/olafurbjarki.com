@@ -7,10 +7,10 @@
 	font-display: swap;
 }
 
-/* Match the width of the name in Inter Light during a cold font load. */
+/* Match the width of the name in Inter during a cold font load. */
 @font-face {
 	font-family: 'Inter fallback';
 	src: local('Arial');
 	size-adjust: 103.26%;
-	font-weight: 300;
+	font-weight: 400;
 }

@@ -3,7 +3,8 @@
 	import { renderer } from '$lib/sphere';
 
 	let canvas: HTMLCanvasElement;
-	let about: HTMLDialogElement;
+	let about: HTMLElement;
+	let copy: HTMLDivElement;
 	let ready = $state(false);
 	let playing = $state(false);
 	let x = 0,
@@ -71,7 +72,7 @@
 		render();
 	}
 	function turn(event: KeyboardEvent) {
-		if (!ready || about.open) return;
+		if (!ready || about.matches(':popover-open')) return;
 		if (event.key === ' ' && event.target === document.body) {
 			event.preventDefault();
 			if (!event.repeat) playing = !playing;
@@ -111,11 +112,9 @@
 <main>
 	<header>
 		<h1>Ólafur Bjarki</h1>
-		<button
-			onclick={() => {
-				about.showModal();
-			}}>About</button
-		>
+		<button popovertarget="bio">
+			<span>About</span><span>Close</span>
+		</button>
 	</header>
 	<div class="orb">
 		<canvas
@@ -127,44 +126,47 @@
 			aria-label="A sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
 		></canvas>
 	</div>
+	<section
+		popover="auto"
+		id="bio"
+		bind:this={about}
+		aria-label="About Ólafur Bjarki"
+		ontoggle={() => {
+			copy.scrollTop = 0;
+		}}
+	>
+		<div class="copy" bind:this={copy}>
+			<p>
+				I make instruments at
+				<a href="https://genki.is">Genki</a>. We built
+				<a href="https://www.youtube.com/watch?v=2c85TVuPOm4">Katla</a>, a polyphonic synthesizer
+				inspired by Icelandic volcanoes, and
+				<a href="https://www.youtube.com/watch?v=8MNToJ-3vSw">Wave</a>, a ring for musicians.
+			</p>
+			<p>
+				I’ve released <a href="https://open.spotify.com/artist/4WGn9awkSk0kpJyAuTjuwq"
+					>my own music</a
+				>, sung in <a href="https://music.youtube.com/channel/UCRZreIpmPcDACs6TKnRXOmg">choirs</a>,
+				performed <a href="https://www.improvisland.is/">improv</a> and published
+				<a href="https://pure.qub.ac.uk/en/prizes/dafx-best-paper-award">research</a>.
+			</p>
+			<p>
+				I explore <a href="https://x.com/olafurbogason/status/1638518966980157440"
+					>human-computer interaction</a
+				>, build <a href="https://hvaderibio.is">websites</a> and write
+				<a href="https://github.com/multivac61/fod-oracle">tools for Nix</a>.
+			</p>
+		</div>
+	</section>
 </main>
-<dialog bind:this={about} aria-label="About Ólafur Bjarki">
-	<form method="dialog">
-		<button
-			>Close <svg width="16" height="16" viewBox="0 0 16 16"><path d="m3 3 10 10M3 13 13 3" /></svg
-			></button
-		>
-	</form>
-	<p>
-		I’m Ólafur Bjarki. At
-		<a href="https://genki.is">Genki</a>, I make instruments like
-		<a href="https://www.youtube.com/watch?v=2c85TVuPOm4">Katla</a>, a polyphonic synthesizer
-		inspired by Icelandic volcanoes, and
-		<a href="https://www.youtube.com/watch?v=8MNToJ-3vSw">Wave</a>, a ring for musicians.
-	</p>
-	<p>
-		I’ve also released <a href="https://open.spotify.com/artist/4WGn9awkSk0kpJyAuTjuwq"
-			>my own music</a
-		>, sung in <a href="https://music.youtube.com/channel/UCRZreIpmPcDACs6TKnRXOmg">choirs</a>,
-		performed <a href="https://www.improvisland.is/">improv</a> and published
-		<a href="https://pure.qub.ac.uk/en/prizes/dafx-best-paper-award">research</a>.
-	</p>
-	<p>
-		Other interests include <a href="https://x.com/olafurbogason/status/1638518966980157440"
-			>human-computer interaction</a
-		>, building <a href="https://hvaderibio.is">websites</a> and writing
-		<a href="https://github.com/multivac61/fod-oracle">tools for Nix</a>.
-	</p>
-</dialog>
 
 <style>
 	:global(body) {
 		background: black;
-		color: #f6f6f6;
+		color: #dedee2;
 		font-family: Inter, 'Inter fallback', Arial, sans-serif;
 		font-kerning: normal;
-		font-weight: 300;
-		-webkit-font-smoothing: antialiased;
+		font-weight: 400;
 	}
 	main {
 		height: 100vh;
@@ -181,6 +183,7 @@
 		--edge: min(3.4vh, 36px);
 	}
 	header {
+		font-size: 1.0625rem;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -189,8 +192,7 @@
 		width: calc(100% - 2 * var(--space));
 	}
 	h1 {
-		font-size: 17px;
-		font-weight: 300;
+		font: inherit;
 	}
 	header button {
 		min-width: 4.5em;
@@ -213,20 +215,21 @@
 			color: #bbb;
 		}
 	}
-	button:focus-visible,
+	button:focus-visible {
+		outline: none;
+	}
+	button:focus-visible span {
+		text-decoration: underline 1px;
+		text-underline-offset: 0.3em;
+	}
 	a:focus-visible {
-		outline: 2px solid #bcdcff;
+		outline: 1px solid currentColor;
 		outline-offset: 2px;
 	}
 	button:active {
 		opacity: 0.65;
 	}
-	svg {
-		flex-shrink: 0;
-		stroke: currentColor;
-		stroke-width: 1.5;
-		fill: none;
-	}
+
 	.orb {
 		width: auto;
 		height: 100%;
@@ -234,7 +237,8 @@
 		max-height: min(120vw, 80dvh);
 		aspect-ratio: 4 / 5;
 		position: relative;
-		background: url('../lib/sphere.webp') center / cover;
+		transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+		background: url('../lib/sphere.svg?inline') center / cover;
 	}
 	canvas {
 		position: absolute;
@@ -253,36 +257,112 @@
 	canvas:active {
 		cursor: grabbing;
 	}
-	dialog {
+
+	header button span:last-child,
+	main:has(:popover-open) header button span:first-child {
+		display: none;
+	}
+	main:has(:popover-open) header button span:last-child {
+		display: inline;
+	}
+
+	main:has(:popover-open) .orb {
+		transform: translateY(calc(-28dvh + 22px)) scale(0.29);
+	}
+
+	#bio {
+		position: fixed;
+		inset: calc(35dvh + 22px) 0 auto;
+		margin: 0 auto;
+		width: min(89vw, 32rem);
+		max-height: calc(65dvh - 46px - env(safe-area-inset-bottom));
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: #bcbcc3;
+		font-size: clamp(1rem, 1.9vmin + 0.625rem, 1.25rem);
+		line-height: 1.52;
+		overflow: auto;
 		overflow-wrap: anywhere;
-		background: #080808;
-		color: white;
-		margin: auto;
-		width: min(92%, 560px);
-		padding: 0 32px 36px;
 		overscroll-behavior: contain;
-		scroll-padding-top: 64px;
-		max-height: calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-		border: 1px solid #333;
+		opacity: 0;
+		transform: translateY(8px);
+		transition:
+			opacity 110ms ease-out,
+			transform 140ms ease-out,
+			display 140ms allow-discrete,
+			overlay 140ms allow-discrete;
 	}
-	dialog::backdrop {
-		background: #000c;
+	#bio:popover-open {
+		opacity: 1;
+		transform: none;
+		transition:
+			opacity 200ms 65ms ease-out,
+			transform 250ms 45ms cubic-bezier(0.22, 1, 0.36, 1);
 	}
-	form {
-		position: sticky;
-		top: 0;
-		background: #080808;
-		padding-top: 12px;
-		display: flex;
-		justify-content: flex-end;
+	@starting-style {
+		#bio:popover-open {
+			opacity: 0;
+			transform: translateY(14px);
+		}
 	}
-	dialog p {
-		margin-top: 1em;
-		font-size: clamp(17px, 2vw, 21px);
-		line-height: 1.5;
+	.copy {
+		max-height: inherit;
+		overflow: auto;
+		overscroll-behavior: contain;
+		padding: 4px;
+	}
+	#bio p:first-child {
+		font-size: 1.08em;
+		line-height: 1.45;
+		color: #dedee2;
+	}
+	p + p {
+		margin-top: 1.16em;
+	}
+	p {
+		text-wrap: pretty;
 	}
 	a {
+		touch-action: pan-y pinch-zoom;
+		color: #e2e2e6;
 		text-decoration: underline;
-		text-underline-offset: 4px;
+		text-decoration-color: #68686c;
+		text-decoration-thickness: 1px;
+		text-underline-offset: 0.2em;
+	}
+	@media (hover: hover) and (pointer: fine) {
+		a:hover {
+			text-decoration-color: #e2e2e6;
+		}
+	}
+	@media (min-height: 700px) and (orientation: portrait) {
+		main:has(:popover-open) .orb {
+			transform: translateY(-25dvh) scale(0.35);
+		}
+		#bio {
+			top: calc(40dvh + 8px);
+			max-height: calc(60dvh - 32px - env(safe-area-inset-bottom));
+		}
+	}
+	@media (orientation: landscape) {
+		main:has(:popover-open) .orb {
+			transform: translateX(-24vw) scale(0.69);
+		}
+		#bio {
+			inset: max(80px, env(safe-area-inset-top)) auto max(40px, env(safe-area-inset-bottom)) auto;
+			margin: auto 0;
+			width: min(43vw, 33rem);
+			right: max(5vw, env(safe-area-inset-right), calc(25vw - 16.5rem));
+			max-height: calc(100dvh - 120px);
+			height: fit-content;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.orb,
+		#bio,
+		#bio:popover-open {
+			transition: none;
+		}
 	}
 </style>
