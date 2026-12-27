@@ -215,16 +215,19 @@
 			color: #bbb;
 		}
 	}
-	button:focus-visible {
+	button:focus-visible,
+	a:focus-visible {
 		outline: none;
 	}
-	button:focus-visible span {
+	button:focus-visible span,
+	a:focus-visible {
 		text-decoration: underline 1px;
 		text-underline-offset: 0.3em;
 	}
-	a:focus-visible {
-		outline: 1px solid currentColor;
-		outline-offset: 2px;
+	@media (forced-colors: active) {
+		a:focus-visible {
+			text-decoration-style: double;
+		}
 	}
 	button:active {
 		opacity: 0.65;
