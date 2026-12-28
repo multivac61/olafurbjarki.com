@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { renderer } from '$lib/sphere';
 
+	const site = 'https://olafurbjarki.com/';
+	const description =
+		'An interactive sphere by Ólafur Bjarki, musician and instrument maker at Genki.';
+	const imageAlt =
+		'A sphere of red, green and blue rings unravels into loose strands against black.';
+
 	let about: HTMLElement;
 	let copy: HTMLDivElement;
 	let ready = $state(false);
@@ -257,24 +263,27 @@
 
 <svelte:head>
 	<title>Ólafur Bjarki</title>
-	<meta
-		name="description"
-		content="An interactive sphere by Ólafur Bjarki, musician and instrument maker at Genki."
-	/>
+	<link rel="canonical" href={site} />
+	<meta name="description" content={description} />
 	<meta property="og:type" content="website" />
+	<meta property="og:url" content={site} />
 	<meta property="og:title" content="Ólafur Bjarki" />
-	<meta
-		property="og:description"
-		content="Musician and instrument maker at Genki. Explore an interactive sphere of RGB lines."
-	/>
-	<meta property="og:image" content="https://olafurbjarki.com/sphere.png" />
+	<meta property="og:description" content={description} />
+	<meta property="og:image" content={site + 'sphere.png?v=2'} />
+	<meta property="og:image:type" content="image/png" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
-	<meta
-		property="og:image:alt"
-		content="Ólafur Bjarki beside a sphere of unraveling red, green and blue rings."
-	/>
+	<meta property="og:image:alt" content={imageAlt} />
+	<meta property="og:image" content={site + 'sphere-square.png'} />
+	<meta property="og:image:type" content="image/png" />
+	<meta property="og:image:width" content="800" />
+	<meta property="og:image:height" content="800" />
+	<meta property="og:image:alt" content={imageAlt} />
 	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Ólafur Bjarki" />
+	<meta name="twitter:description" content={description} />
+	<meta name="twitter:image" content={site + 'sphere-wide.png'} />
+	<meta name="twitter:image:alt" content={imageAlt} />
 	<meta name="theme-color" content="#000000" />
 </svelte:head>
 <svelte:window onkeydown={turn} />
