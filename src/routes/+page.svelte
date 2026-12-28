@@ -12,6 +12,7 @@
 	let about: HTMLElement;
 	let headerHeight = $state(44);
 	let photoFailed = $state(false);
+	let keyboard = $state(false);
 	let pressingPhoto = $state(false);
 	let stage: HTMLElement;
 	let closeup: HTMLDialogElement;
@@ -273,6 +274,7 @@
 		render();
 	}
 	function start(event: PointerEvent) {
+		keyboard = false;
 		if (!ready || pointer !== null || event.button !== 0 || !event.isPrimary) return;
 		const target = event.target;
 		if (!(target instanceof HTMLCanvasElement)) {
@@ -336,6 +338,7 @@
 		render();
 	}
 	function turn(event: KeyboardEvent) {
+		if (['Enter', ' ', 'Escape'].includes(event.key)) keyboard = true;
 		if (!ready || about.matches(':popover-open')) return;
 		if (event.key === ' ' && event.target === document.body) {
 			event.preventDefault();
@@ -393,6 +396,7 @@
 
 <main
 	bind:this={stage}
+	class:keyboard
 	onpointerdown={start}
 	onpointermove={drag}
 	onpointerup={finish}
@@ -533,8 +537,8 @@
 		touch-action: pinch-zoom;
 	}
 	@media (orientation: portrait) and (max-width: 600px) {
-		main:not(:has(:popover-open)) .orb {
-			transform: translateY(min(3dvh, 26px));
+		.orb {
+			translate: 0 min(3dvh, 26px);
 		}
 	}
 	header {
@@ -599,7 +603,7 @@
 		position: relative;
 		transition:
 			opacity 200ms 65ms ease-out,
-			transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+			transform 250ms cubic-bezier(0.23, 1, 0.32, 1);
 		background: url('../lib/sphere.svg?inline') center / cover;
 	}
 	canvas {
@@ -651,7 +655,7 @@
 		transform: scale(0.96);
 		transition:
 			opacity 120ms ease-out,
-			transform 200ms ease-out;
+			transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 	main:has(:popover-open) canvas.ready {
 		pointer-events: none;
@@ -679,7 +683,7 @@
 		transform: translateY(8px);
 		transition:
 			opacity 110ms ease-out,
-			transform 140ms ease-out,
+			transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
 			display 140ms allow-discrete,
 			overlay 140ms allow-discrete;
 	}
@@ -779,8 +783,8 @@
 		transform: var(--start);
 		clip-path: var(--crop);
 		transition:
-			transform 200ms ease-out,
-			clip-path 200ms ease-out;
+			transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
+			clip-path 200ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 	dialog[open] img {
 		transform: none;
@@ -867,6 +871,10 @@
 	}
 	.textOnly .copy {
 		display: block;
+	}
+	main.keyboard :is(.orb, #bio, dialog, dialog img),
+	main.keyboard dialog::backdrop {
+		transition: none;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		dialog,
