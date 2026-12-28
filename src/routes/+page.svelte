@@ -44,10 +44,13 @@
 			density.addEventListener('change', densityChange, { once: true });
 			resize();
 		}
+		let quality = 1,
+			slow = 0,
+			fast = 0;
 		const resize = () => {
 			const size = Math.max(
 				1,
-				Math.round(Math.min(2048, node.clientWidth * Math.max(2, devicePixelRatio)))
+				Math.round(Math.min(2048, node.clientWidth * Math.max(2, devicePixelRatio)) * quality)
 			);
 			if (node.width !== size) {
 				previous = 0;
@@ -56,6 +59,22 @@
 			}
 			render();
 		};
+		// Only sustained misses should change resolution. Keep the number of rings stable.
+		function adapt(ms: number) {
+			if (!ms) return;
+			slow = ms > 22 ? slow + 1 : 0;
+			fast = ms < 19 ? fast + 1 : 0;
+			if (slow >= 10 && quality > 0.7) {
+				quality -= 0.15;
+				slow = 0;
+				resize();
+			}
+			if (fast >= 180 && quality < 1) {
+				quality = Math.min(1, quality + 0.15);
+				fast = 0;
+				resize();
+			}
+		}
 		render = () => {
 			if (!frame && !document.hidden) frame = requestAnimationFrame(animate);
 		};
@@ -74,6 +93,16 @@
 			if (!active && playing && delta > 0 && delta < 1000 / 30 - 1) {
 				render();
 				return;
+			}
+			if (active) adapt(delta);
+			else {
+				slow = 0;
+				// With fewer idle paints, the artwork can return to full detail.
+				if (quality < 1 && (++fast >= 45 || !playing)) {
+					quality = 1;
+					fast = 0;
+					resize();
+				}
 			}
 			const dt = Math.min(64, Math.max(0, delta));
 			previous = now;
