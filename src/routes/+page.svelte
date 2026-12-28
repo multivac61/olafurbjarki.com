@@ -15,6 +15,13 @@
 	let orb: HTMLDivElement;
 	let about: HTMLElement;
 	let headerHeight = $state(44);
+	let fontReady = $state(false);
+
+	onMount(() => {
+		// Reveal the header once, using the fallback only if Inter fails.
+		const reveal = () => (fontReady = true);
+		document.fonts.load('400 17px Inter', 'Ólafur Bjarki About Close').then(reveal, reveal);
+	});
 	let photoFailed = $state(false);
 	let keyboard = $state(false);
 	let pressingPhoto = $state(false);
@@ -439,7 +446,7 @@
 	onlostpointercapture={finish}
 >
 	<div class="safe-area" bind:this={dragArea}></div>
-	<header bind:clientHeight={headerHeight}>
+	<header class:fontReady bind:clientHeight={headerHeight}>
 		<h1>Ólafur Bjarki</h1>
 		<button popovertarget="bio">
 			<span>About</span><span>Close</span>
@@ -653,6 +660,17 @@
 	canvas.ready {
 		opacity: 1;
 		pointer-events: auto;
+	}
+	@media (scripting: enabled) {
+		header:not(.fontReady) {
+			visibility: hidden;
+			opacity: 0;
+		}
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		header {
+			transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+		}
 	}
 	.rim {
 		position: absolute;
