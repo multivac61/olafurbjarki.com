@@ -14,11 +14,12 @@
 	let photoFailed = $state(false);
 	let stage: HTMLElement;
 	let closeup: HTMLDialogElement;
-	let thumbnail: HTMLButtonElement;
+	let thumbnail = $state<HTMLButtonElement>();
 	let fullPhoto: HTMLImageElement;
 
 	// Match the thumbnail's crop before expanding the same photo to fill the screen.
 	function measurePortrait() {
+		if (!thumbnail) return;
 		const thumb = thumbnail.getBoundingClientRect();
 		const ratio = 1600 / 1067;
 		const framed = matchMedia('(min-width: 900px) and (min-height: 560px)').matches;
@@ -703,6 +704,10 @@
 		cursor: zoom-in;
 		margin-bottom: 1.15em;
 		border-radius: 6px;
+	}
+	.portrait img,
+	dialog img {
+		background: url('../lib/portrait-preview.jpg?inline') 50% 27% / cover;
 	}
 	.portrait img {
 		width: 100%;
