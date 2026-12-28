@@ -10,6 +10,8 @@
 
 	let orb: HTMLDivElement;
 	let about: HTMLElement;
+	let headerHeight = $state(44);
+	let photoFailed = $state(false);
 	let stage: HTMLElement;
 	let closeup: HTMLDialogElement;
 	let thumbnail: HTMLButtonElement;
@@ -396,7 +398,7 @@
 	onlostpointercapture={finish}
 >
 	<div class="safe-area" bind:this={dragArea}></div>
-	<header>
+	<header bind:clientHeight={headerHeight}>
 		<h1>Ólafur Bjarki</h1>
 		<button popovertarget="bio">
 			<span>About</span><span>Close</span>
@@ -415,6 +417,8 @@
 	<section
 		popover="auto"
 		id="bio"
+		style:--header={headerHeight + 'px'}
+		class:textOnly={photoFailed}
 		bind:this={about}
 		aria-label="About Ólafur Bjarki"
 		ontoggle={() => {
@@ -423,22 +427,25 @@
 		}}
 	>
 		<div class="copy" bind:this={copy}>
-			<button
-				bind:this={thumbnail}
-				class="portrait"
-				aria-label="Enlarge portrait"
-				aria-haspopup="dialog"
-				onclick={enlarge}
-			>
-				<img
-					src={portrait}
-					width="1600"
-					height="1067"
-					loading="lazy"
-					decoding="async"
-					alt="Ólafur in profile beside a snow-covered road under a blue sky."
-				/>
-			</button>
+			{#if !photoFailed}
+				<button
+					bind:this={thumbnail}
+					class="portrait"
+					aria-label="Enlarge portrait"
+					aria-haspopup="dialog"
+					onclick={enlarge}
+				>
+					<img
+						src={portrait}
+						width="1600"
+						height="1067"
+						loading="lazy"
+						decoding="async"
+						onerror={() => (photoFailed = true)}
+						alt="Ólafur in profile beside a snow-covered road under a blue sky."
+					/>
+				</button>
+			{/if}
 			<div>
 				<p>
 					I make instruments at
@@ -534,6 +541,7 @@
 	}
 	h1 {
 		font: inherit;
+		overflow-wrap: anywhere;
 		margin-inline-start: -0.045em;
 	}
 	header button {
@@ -644,7 +652,7 @@
 
 	#bio {
 		position: fixed;
-		--top: calc(max(var(--edge), env(safe-area-inset-top)) + 60px);
+		--top: calc(max(var(--edge), env(safe-area-inset-top)) + var(--header, 44px) + 16px);
 		--bottom: max(var(--edge), env(safe-area-inset-bottom));
 		inset: var(--top) env(safe-area-inset-right) var(--bottom) env(safe-area-inset-left);
 		margin: auto;
@@ -839,6 +847,12 @@
 			margin-bottom: 0;
 			aspect-ratio: 1600/1067;
 		}
+	}
+	#bio.textOnly {
+		width: min(89vw, 33rem);
+	}
+	.textOnly .copy {
+		display: block;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		dialog,
