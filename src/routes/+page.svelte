@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { pushState } from '$app/navigation';
+	import { page } from '$app/state';
 	import portrait from '$lib/blue-hour.jpg';
 	import { renderer, type Pulse } from '$lib/sphere';
 
@@ -44,13 +47,44 @@
 			`inset(${y / scale}px ${x / scale}px ${bottom / scale}px round ${6 / scale}px)`
 		);
 	}
+	// Native light dismissal and history traversal both change the popover.
+	// Only record a step when the browser hasn't already taken it.
+	function aboutChanged() {
+		copy.scrollTop = 0;
+		render();
+		if (about.matches(':popover-open')) {
+			if (!page.state.overlay) pushState('', { overlay: 'about' });
+		} else if (page.state.overlay === 'about') {
+			history.back();
+		}
+	}
+
+	// A native popover can already be open when the client finishes loading.
+	let historyReady = $state(false);
+	onMount(async () => {
+		await tick();
+		if (about.matches(':popover-open')) aboutChanged();
+		historyReady = true;
+	});
+
+	$effect(() => {
+		if (!historyReady) return;
+		const overlay = page.state.overlay;
+		if (overlay && !about.matches(':popover-open')) about.showPopover();
+		const zoom = overlay === 'portrait' && !photoFailed;
+		if (zoom !== closeup.open) {
+			measurePortrait();
+			if (zoom) closeup.showModal();
+			else closeup.close();
+		}
+		if (!overlay && about.matches(':popover-open')) about.hidePopover();
+	});
+
 	function enlarge() {
-		measurePortrait();
-		closeup.showModal();
+		pushState('', { overlay: 'portrait' });
 	}
 	function dismiss() {
-		measurePortrait();
-		closeup.close();
+		history.back();
 	}
 	let copy: HTMLDivElement;
 	let ready = $state(false);
@@ -427,10 +461,7 @@
 		class:textOnly={photoFailed}
 		bind:this={about}
 		aria-label="About Ólafur Bjarki"
-		ontoggle={() => {
-			copy.scrollTop = 0;
-			render();
-		}}
+		ontoggle={aboutChanged}
 	>
 		<div class="copy" bind:this={copy}>
 			{#if !photoFailed}
