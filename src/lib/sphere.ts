@@ -1,16 +1,20 @@
+import { canvasStrokes, gpuStrokes } from './strokes';
 const { sin, cos, PI } = Math;
 
-export type Lens = { x: number; y: number; strength: number };
+export type Lens = { x: number; y: number; strength: number; angle: number; stretch: number };
+export type Pulse = { x: number; y: number; age: number };
 
-export function renderer(canvas: HTMLCanvasElement) {
-	const ctx = canvas.getContext('2d', { alpha: false });
-	if (!ctx) return;
-
-	const inks = ['#f00', '#0f0', '#00f'];
-
+export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
+	const stroke = gpu ? gpuStrokes(canvas) : canvasStrokes(canvas);
+	if (!stroke) return;
+	// At most 62 rings with 54 samples per radian, plus endpoint padding.
+	const points = new Float32Array(3 * (62 * 342 + 2));
 	return {
-		draw(x: number, y: number, wave = 0, lens?: Lens) {
+		draw(x: number, y: number, wave: number, lens: Lens, pulse: Pulse, focus: number) {
 			const surface = canvas;
+			let length = 3;
+			x += 0.08 * sin(wave * 0.37) + 0.05 * sin(wave * 0.19);
+			y += 0.12 * sin(wave * 0.23) + focus * 0.65;
 			const radius = surface.width * 0.45;
 			const count = Math.min(
 				62,
@@ -22,23 +26,19 @@ export function renderer(canvas: HTMLCanvasElement) {
 				height = cos(tilt);
 			const horizontal = cos(roll),
 				vertical = sin(roll);
-			ctx.fillStyle = '#000';
-			ctx.fillRect(0, 0, surface.width, surface.height);
-			ctx.save();
-			ctx.translate(surface.width * 0.49, radius * 1.09);
-			ctx.scale(radius, radius);
-			ctx.globalCompositeOperation = 'lighter';
-			ctx.lineWidth = 0.58 / count;
-			ctx.lineCap = 'round';
-			ctx.lineJoin = 'round';
-
-			const rings = new Path2D();
-			// Keep arc sampling proportional to the displayed radius.
-			const samples = Math.max(32, Math.ceil(Math.sqrt(radius * 3)));
-			const strength = lens?.strength ?? 0;
-			const cx = ((lens?.x ?? 0) - 0.49) / 0.45;
-			const cy = ((lens?.y ?? 0) * surface.height) / radius - 1.09;
+			// Bound chord error as the output resolution changes.
+			const samples = Math.min(54, Math.max(32, Math.ceil(Math.sqrt(radius * 3))));
+			const strength = lens.strength;
+			const cx = (lens.x - 0.49) / 0.45;
+			const cy = (lens.y * surface.height) / radius - 1.09;
 			const size = 0.32 * strength;
+			const ax = cos(lens.angle),
+				ay = sin(lens.angle);
+			const radiusX = size * (1 + lens.stretch),
+				radiusY = size / (1 + lens.stretch * 0.6);
+			const pulseX = (pulse.x - 0.49) / 0.45,
+				pulseY = (pulse.y * canvas.height) / radius - 1.09;
+			const envelope = 0.054 * (1 - pulse.age) ** 2;
 
 			for (let i = 1; i < count; i++) {
 				const latitude = (PI * i) / count;
@@ -50,10 +50,11 @@ export function renderer(canvas: HTMLCanvasElement) {
 				const arc = Math.acos(Math.max(-1, horizon));
 				const level = latitude / (PI - tilt);
 				const loose = Math.max(0, (level - 0.6) / 0.4) * Math.min(1, arc * 2.5);
-				const phase = i * 2.4 + x;
+				const phase = i * 2.4 + x + 0.36 * sin(wave * (0.42 + 0.1 * sin(i)) + i);
 				const fall = loose * (0.88 + 0.12 * cos(phase));
 				const tipX = 0.98 - loose * (0.64 + 0.64 * sin(phase));
-				const tipY = 0.52 + 0.99 * Math.sqrt(fall) + 0.07 * sin(phase) * loose;
+				const tipY =
+					0.52 + (0.95 + 0.04 * sin(wave * 0.76 + i)) * Math.sqrt(fall) + 0.07 * sin(phase) * loose;
 				const end = arc * (1 - loose * (0.27 + 0.23 * sin(phase)));
 				const steps = Math.ceil((arc + end) * samples);
 				for (let j = 0; j <= steps; j++) {
@@ -75,44 +76,37 @@ export function renderer(canvas: HTMLCanvasElement) {
 						px += blend * (tipX - px - (1 - s) * 0.46);
 						py += blend * (tipY - py + (1 - s) * (0.68 + s * 0.68));
 					}
+					if (pulse.age < 1) {
+						const dx = px - pulseX,
+							dy = py - pulseY;
+						const distance = Math.sqrt(dx * dx + dy * dy);
+						const band = (distance - pulse.age * 2.6) * 8;
+						if (Math.abs(band) < 3) {
+							const displacement =
+								(envelope * band * Math.exp(-band * band * 0.5)) / Math.max(0.1, distance);
+							px += dx * displacement;
+							py += dy * displacement;
+						}
+					}
 					// Refract the existing strands without sampling a second canvas.
 					if (strength > 0) {
 						const dx = px - cx,
 							dy = py - cy;
-						const d2 = (dx * dx + dy * dy) / (size * size);
+						const d2 = ((dx * ax + dy * ay) / radiusX) ** 2 + ((dy * ax - dx * ay) / radiusY) ** 2;
 						if (d2 < 1) {
 							const bend = 0.65 * (1 - d2) ** 2;
 							px += dx * bend;
 							py += dy * bend;
 						}
 					}
-					if (j === 0) rings.moveTo(px, py);
-					else rings.lineTo(px, py);
+					points[length++] = px;
+					points[length++] = py;
+					points[length++] = +(j === 0);
 				}
 			}
-			// Draw one set of latitude arcs per channel. Overlaps add to white.
-			inks.forEach((color, channel) => {
-				const offset = ((channel - 1) * 4.7) / Math.max(68, count);
-				ctx.save();
-				ctx.translate(offset, offset * 0.92);
-				ctx.strokeStyle = color;
-				ctx.stroke(rings);
-				ctx.restore();
-			});
-			if (strength > 0) {
-				const rim = ctx.createLinearGradient(cx, cy - size, cx + size * 0.4, cy + size);
-				rim.addColorStop(0, '#ffffffaa');
-				rim.addColorStop(0.32, '#ffffff10');
-				rim.addColorStop(0.7, '#ffffff17');
-				rim.addColorStop(1, '#ccdfff77');
-				ctx.globalAlpha = strength;
-				ctx.beginPath();
-				ctx.arc(cx, cy, size, 0, 2 * PI);
-				ctx.lineWidth = 1 / (canvas.clientWidth * 0.45);
-				ctx.strokeStyle = rim;
-				ctx.stroke();
-			}
-			ctx.restore();
+			// Briefly align the channels once in a long drift cycle.
+			const convergence = Math.max(0, sin(0.24 * wave)) ** 32;
+			stroke(points, length, 0.58 / count, 0.069 * (1 - 0.995 * convergence) * (1 - 0.42 * focus));
 		}
 	};
 }
