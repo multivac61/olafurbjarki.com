@@ -10,11 +10,11 @@ export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
 	// At most 62 rings with 54 samples per radian, plus endpoint padding.
 	const points = new Float32Array(3 * (62 * 342 + 2));
 	return {
-		draw(x: number, y: number, wave: number, lens: Lens, pulse: Pulse, focus: number) {
+		draw(x: number, y: number, wave: number, lens: Lens, pulses: readonly Pulse[]) {
 			const surface = canvas;
 			let length = 3;
 			x += 0.08 * sin(wave * 0.37) + 0.05 * sin(wave * 0.19);
-			y += 0.12 * sin(wave * 0.23) + focus * 0.65;
+			y += 0.12 * sin(wave * 0.23);
 			const radius = surface.width * 0.45;
 			const count = Math.min(
 				62,
@@ -36,9 +36,12 @@ export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
 				ay = sin(lens.angle);
 			const radiusX = size * (1 + lens.stretch),
 				radiusY = size / (1 + lens.stretch * 0.6);
-			const pulseX = (pulse.x - 0.49) / 0.45,
-				pulseY = (pulse.y * canvas.height) / radius - 1.09;
-			const envelope = 0.054 * (1 - pulse.age) ** 2;
+			const fronts = pulses.map(({ x, y, age }) => ({
+				x: (x - 0.49) / 0.45,
+				y: (y * canvas.height) / radius - 1.09,
+				radius: age * 2.6,
+				amplitude: 0.054 * (1 - age) ** 2
+			}));
 
 			for (let i = 1; i < count; i++) {
 				const latitude = (PI * i) / count;
@@ -76,14 +79,15 @@ export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
 						px += blend * (tipX - px - (1 - s) * 0.46);
 						py += blend * (tipY - py + (1 - s) * (0.68 + s * 0.68));
 					}
-					if (pulse.age < 1) {
-						const dx = px - pulseX,
-							dy = py - pulseY;
+					for (let k = 0; k < fronts.length; k++) {
+						const front = fronts[k];
+						const dx = px - front.x,
+							dy = py - front.y;
 						const distance = Math.sqrt(dx * dx + dy * dy);
-						const band = (distance - pulse.age * 2.6) * 8;
+						const band = (distance - front.radius) * 8;
 						if (Math.abs(band) < 3) {
 							const displacement =
-								(envelope * band * Math.exp(-band * band * 0.5)) / Math.max(0.1, distance);
+								(front.amplitude * band * Math.exp(-band * band * 0.5)) / Math.max(0.1, distance);
 							px += dx * displacement;
 							py += dy * displacement;
 						}
@@ -106,7 +110,7 @@ export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
 			}
 			// Briefly align the channels once in a long drift cycle.
 			const convergence = Math.max(0, sin(0.24 * wave)) ** 32;
-			stroke(points, length, 0.58 / count, 0.069 * (1 - 0.995 * convergence) * (1 - 0.42 * focus));
+			stroke(points, length, 0.58 / count, 0.069 * (1 - 0.995 * convergence));
 		}
 	};
 }
