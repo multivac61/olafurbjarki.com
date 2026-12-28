@@ -12,7 +12,7 @@
 	let lastX = 0,
 		lastY = 0;
 	let bounds: DOMRect;
-
+	let gpu = $state(true);
 	let rim: HTMLDivElement;
 	let vx = 0,
 		vy = 0,
@@ -22,9 +22,18 @@
 	const pulse = { x: 0, y: 0, age: 1 };
 	const lens = { x: 0, y: 0, strength: 0, angle: 0, stretch: 0 };
 	let render = () => {};
+	function fallback() {
+		if (!gpu) return;
+		ready = false;
+		pointer = null;
+		gpu = false;
+	}
 	function scene(node: HTMLCanvasElement) {
-		const draw = renderer(node)?.draw;
-		if (!draw) return;
+		const draw = renderer(node, gpu)?.draw;
+		if (!draw) {
+			fallback();
+			return;
+		}
 		const motion = matchMedia('(prefers-reduced-motion: reduce)');
 		let frame = 0,
 			previous = 0,
@@ -125,6 +134,7 @@
 		density.addEventListener('change', densityChange, { once: true });
 		motion.addEventListener('change', preference);
 		document.addEventListener('visibilitychange', visibility);
+		node.addEventListener('webglcontextlost', fallback);
 		preference();
 		resize();
 		const observer = new ResizeObserver(resize);
@@ -133,6 +143,7 @@
 			destroy() {
 				cancelAnimationFrame(frame);
 				observer.disconnect();
+				node.removeEventListener('webglcontextlost', fallback);
 				density.removeEventListener('change', densityChange);
 				motion.removeEventListener('change', preference);
 				document.removeEventListener('visibilitychange', visibility);
@@ -233,17 +244,18 @@
 		</button>
 	</header>
 	<div class="orb">
-		<canvas
-			use:scene
-			class:ready
-			onpointerdown={start}
-			onpointermove={drag}
-			onpointerup={finish}
-			onpointercancel={finish}
-			onlostpointercapture={finish}
-			aria-label="A sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
-		></canvas>
-
+		{#key gpu}
+			<canvas
+				use:scene
+				class:ready
+				onpointerdown={start}
+				onpointermove={drag}
+				onpointerup={finish}
+				onpointercancel={finish}
+				onlostpointercapture={finish}
+				aria-label="A sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
+			></canvas>
+		{/key}
 		<div class="rim" bind:this={rim}></div>
 	</div>
 	<section

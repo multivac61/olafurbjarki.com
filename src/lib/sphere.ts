@@ -1,11 +1,11 @@
-import { canvasStrokes } from './strokes';
+import { canvasStrokes, gpuStrokes } from './strokes';
 const { sin, cos, PI } = Math;
 
 export type Lens = { x: number; y: number; strength: number; angle: number; stretch: number };
 export type Pulse = { x: number; y: number; age: number };
 
-export function renderer(canvas: HTMLCanvasElement) {
-	const stroke = canvasStrokes(canvas);
+export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
+	const stroke = gpu ? gpuStrokes(canvas) : canvasStrokes(canvas);
 	if (!stroke) return;
 	// At most 62 rings with 54 samples per radian, plus endpoint padding.
 	const points = new Float32Array(3 * (62 * 342 + 2));
