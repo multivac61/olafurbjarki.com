@@ -1,24 +1,14 @@
 const { sin, cos, PI } = Math;
 
 export function renderer(canvas: HTMLCanvasElement) {
-	const output = canvas.getContext('2d');
-	if (!output) return;
+	const ctx = canvas.getContext('2d', { alpha: false });
+	if (!ctx) return;
 
-	// Average four samples per pixel where fine arcs converge. Bound the
-	// extra surface on large displays, which already render above CSS size.
-	const buffer = document.createElement('canvas');
-	const context = buffer.getContext('2d');
 	const inks = ['#f00', '#0f0', '#00f'];
 
 	return {
 		draw(x: number, y: number, wave = 0) {
-			const ctx = context && canvas.width <= 1280 ? context : output;
-			const scale = ctx === output ? 1 : 2;
-			const surface = ctx.canvas;
-			if (surface.width !== canvas.width * scale || surface.height !== canvas.height * scale) {
-				surface.width = canvas.width * scale;
-				surface.height = canvas.height * scale;
-			}
+			const surface = canvas;
 			const radius = surface.width * 0.45;
 			const count = Math.min(
 				62,
@@ -41,6 +31,8 @@ export function renderer(canvas: HTMLCanvasElement) {
 			ctx.lineJoin = 'round';
 
 			const rings = new Path2D();
+			// Keep arc sampling proportional to the displayed radius.
+			const samples = Math.max(32, Math.ceil(Math.sqrt(radius * 3)));
 
 			for (let i = 1; i < count; i++) {
 				const latitude = (PI * i) / count;
@@ -57,7 +49,7 @@ export function renderer(canvas: HTMLCanvasElement) {
 				const tipX = 0.98 - loose * (0.64 + 0.64 * sin(phase));
 				const tipY = 0.52 + 0.99 * Math.sqrt(fall) + 0.07 * sin(phase) * loose;
 				const end = arc * (1 - loose * (0.27 + 0.23 * sin(phase)));
-				const steps = Math.ceil((arc + end) * 96);
+				const steps = Math.ceil((arc + end) * samples);
 				for (let j = 0; j <= steps; j++) {
 					const t = -arc + ((arc + end) * j) / steps;
 					const u = r * sin(t);
@@ -91,11 +83,6 @@ export function renderer(canvas: HTMLCanvasElement) {
 				ctx.restore();
 			});
 			ctx.restore();
-			if (ctx !== output) {
-				output.imageSmoothingEnabled = true;
-				output.imageSmoothingQuality = 'high';
-				output.drawImage(surface, 0, 0, canvas.width, canvas.height);
-			}
 		}
 	};
 }
