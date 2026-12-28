@@ -14,6 +14,7 @@
 	let lastX = 0,
 		lastY = 0;
 	let bounds: DOMRect;
+	const lens = { x: 0, y: 0, strength: 0 };
 	let render = () => {};
 
 	onMount(() => {
@@ -22,6 +23,7 @@
 		if (!draw) return;
 		let frame = 0;
 		let previous = 0;
+		let release = 0;
 		// A burst of touch events needs only the latest pose for the next paint.
 		render = () => {
 			if (!frame) frame = requestAnimationFrame(animate);
@@ -34,9 +36,17 @@
 				x += elapsed * 0.00008;
 				wave += elapsed * 0.00082;
 			}
-			draw(x, y, wave);
+			if (motion.matches) lens.strength = 0;
+			else if (pointer !== null) {
+				lens.strength = 1;
+				release = 0;
+			} else if (lens.strength) {
+				release += elapsed;
+				lens.strength = Math.max(0, 1 - release / 250) ** 2;
+			}
+			draw(x, y, wave, lens);
 			ready = true;
-			if (pointer === null && playing) render();
+			if (pointer === null && (playing || lens.strength)) render();
 			else previous = 0;
 		};
 		function preference() {
@@ -64,6 +74,8 @@
 	function track(event: PointerEvent) {
 		lastX = event.clientX;
 		lastY = event.clientY;
+		lens.x = (lastX - bounds.left) / bounds.width;
+		lens.y = (lastY - bounds.top) / bounds.height;
 		render();
 	}
 	function start(event: PointerEvent) {

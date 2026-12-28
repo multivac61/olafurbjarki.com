@@ -1,5 +1,7 @@
 const { sin, cos, PI } = Math;
 
+export type Lens = { x: number; y: number; strength: number };
+
 export function renderer(canvas: HTMLCanvasElement) {
 	const ctx = canvas.getContext('2d', { alpha: false });
 	if (!ctx) return;
@@ -7,7 +9,7 @@ export function renderer(canvas: HTMLCanvasElement) {
 	const inks = ['#f00', '#0f0', '#00f'];
 
 	return {
-		draw(x: number, y: number, wave = 0) {
+		draw(x: number, y: number, wave = 0, lens?: Lens) {
 			const surface = canvas;
 			const radius = surface.width * 0.45;
 			const count = Math.min(
@@ -33,6 +35,10 @@ export function renderer(canvas: HTMLCanvasElement) {
 			const rings = new Path2D();
 			// Keep arc sampling proportional to the displayed radius.
 			const samples = Math.max(32, Math.ceil(Math.sqrt(radius * 3)));
+			const strength = lens?.strength ?? 0;
+			const cx = ((lens?.x ?? 0) - 0.49) / 0.45;
+			const cy = ((lens?.y ?? 0) * surface.height) / radius - 1.09;
+			const size = 0.32 * strength;
 
 			for (let i = 1; i < count; i++) {
 				const latitude = (PI * i) / count;
@@ -69,6 +75,17 @@ export function renderer(canvas: HTMLCanvasElement) {
 						px += blend * (tipX - px - (1 - s) * 0.46);
 						py += blend * (tipY - py + (1 - s) * (0.68 + s * 0.68));
 					}
+					// Refract the existing strands without sampling a second canvas.
+					if (strength > 0) {
+						const dx = px - cx,
+							dy = py - cy;
+						const d2 = (dx * dx + dy * dy) / (size * size);
+						if (d2 < 1) {
+							const bend = 0.65 * (1 - d2) ** 2;
+							px += dx * bend;
+							py += dy * bend;
+						}
+					}
 					if (j === 0) rings.moveTo(px, py);
 					else rings.lineTo(px, py);
 				}
@@ -82,6 +99,19 @@ export function renderer(canvas: HTMLCanvasElement) {
 				ctx.stroke(rings);
 				ctx.restore();
 			});
+			if (strength > 0) {
+				const rim = ctx.createLinearGradient(cx, cy - size, cx + size * 0.4, cy + size);
+				rim.addColorStop(0, '#ffffffaa');
+				rim.addColorStop(0.32, '#ffffff10');
+				rim.addColorStop(0.7, '#ffffff17');
+				rim.addColorStop(1, '#ccdfff77');
+				ctx.globalAlpha = strength;
+				ctx.beginPath();
+				ctx.arc(cx, cy, size, 0, 2 * PI);
+				ctx.lineWidth = 1 / (canvas.clientWidth * 0.45);
+				ctx.strokeStyle = rim;
+				ctx.stroke();
+			}
 			ctx.restore();
 		}
 	};
