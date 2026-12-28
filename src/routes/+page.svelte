@@ -108,6 +108,7 @@
 	let dragArea: HTMLDivElement;
 	let atEdge = false;
 	let gpu = $state(true);
+	let unavailable = $state(false);
 	let rim: HTMLDivElement;
 	let vx = 0,
 		vy = 0,
@@ -117,7 +118,10 @@
 	const lens = { x: 0, y: 0, strength: 0, angle: 0, stretch: 0 };
 	let render = () => {};
 	function fallback() {
-		if (!gpu) return;
+		if (!gpu) {
+			unavailable = true;
+			return;
+		}
 		ready = false;
 		pointer = null;
 		gpu = false;
@@ -452,7 +456,7 @@
 			<span>About</span><span>Close</span>
 		</button>
 	</header>
-	<div class="orb" bind:this={orb}>
+	<div class="orb" class:unavailable bind:this={orb}>
 		{#key gpu}
 			<canvas
 				use:scene
@@ -643,7 +647,16 @@
 		transition:
 			opacity 200ms 65ms ease-out,
 			transform 250ms cubic-bezier(0.23, 1, 0.32, 1);
-		background: url('../lib/sphere.svg?inline') center / cover;
+		--still: url('../lib/sphere.svg?inline');
+	}
+	/* The illustration has different rings from the viewport-dependent canvas. */
+	.orb.unavailable {
+		background: var(--still) center / cover;
+	}
+	@media (scripting: none) {
+		.orb {
+			background: var(--still) center / cover;
+		}
 	}
 	canvas {
 		position: absolute;
@@ -670,6 +683,9 @@
 	@media (prefers-reduced-motion: no-preference) {
 		header {
 			transition: opacity 160ms cubic-bezier(0.23, 1, 0.32, 1);
+		}
+		canvas.ready {
+			transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
 		}
 	}
 	.rim {
