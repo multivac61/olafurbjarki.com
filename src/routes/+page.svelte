@@ -303,7 +303,7 @@
 				<a href="https://genki.is">Genki</a>. We built
 				<a href="https://www.youtube.com/watch?v=2c85TVuPOm4">Katla</a>, a polyphonic synthesizer
 				inspired by Icelandic volcanoes, and
-				<a href="https://www.youtube.com/watch?v=8MNToJ-3vSw">Wave</a>, a ring for musicians.
+				<a href="https://www.youtube.com/watch?v=8MNToJ-3vSw">Wave</a>, a ring for&nbsp;musicians.
 			</p>
 			<p>
 				I’ve released <a href="https://open.spotify.com/artist/4WGn9awkSk0kpJyAuTjuwq"
@@ -316,7 +316,7 @@
 				I explore <a href="https://x.com/olafurbogason/status/1638518966980157440"
 					>human-computer interaction</a
 				>, build <a href="https://hvaderibio.is">websites</a> and write
-				<a href="https://github.com/multivac61/fod-oracle">tools for Nix</a>.
+				<a href="https://github.com/multivac61/fod-oracle">tools for&nbsp;Nix</a>.
 			</p>
 		</div>
 	</section>
@@ -355,6 +355,7 @@
 	}
 	h1 {
 		font: inherit;
+		margin-inline-start: -0.045em;
 	}
 	header button {
 		min-width: 4.5em;
@@ -499,10 +500,11 @@
 		color: #dedee2;
 	}
 	p + p {
-		margin-top: 1.16em;
+		margin-top: 1.05em;
 	}
 	p {
 		text-wrap: pretty;
+		font-optical-sizing: auto;
 	}
 	a {
 		touch-action: pan-y pinch-zoom;
