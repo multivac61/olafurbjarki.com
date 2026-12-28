@@ -6,6 +6,8 @@ const config = {
 	preprocess: vitePreprocess(),
 
 	kit: {
+		// Keep this single page interactive even if a cached document outlives its JS chunks.
+		output: { bundleStrategy: 'inline' },
 		adapter: adapter({
 			pages: 'build',
 			assets: 'build',

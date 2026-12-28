@@ -2,9 +2,10 @@
 	import { onMount, tick } from 'svelte';
 	import { pushState } from '$app/navigation';
 	import { page } from '$app/state';
-	import portrait from '$lib/blue-hour.jpg';
+
 	import { renderer, type Pulse } from '$lib/sphere';
 
+	const portrait = '/blue-hour.jpg';
 	const site = 'https://olafurbjarki.com/';
 	const description =
 		'An interactive sphere by Ólafur Bjarki, musician and instrument maker at Genki.';
