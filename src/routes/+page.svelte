@@ -6,69 +6,95 @@
 	let about: HTMLElement;
 	let copy: HTMLDivElement;
 	let ready = $state(false);
-	let playing = $state(false);
+	let playing = false;
 	let x = 0,
 		y = 0;
-	let pointer = $state<number | null>(null);
+	let pointer: number | null = null;
 	let wave = 0;
 	let lastX = 0,
 		lastY = 0;
+	let bounds: DOMRect;
+	const lens = { x: 0, y: 0, strength: 0 };
 	let render = () => {};
 
 	onMount(() => {
 		const motion = matchMedia('(prefers-reduced-motion: reduce)');
-		playing = !motion.matches;
-		const stop = () => {
-			if (motion.matches) playing = false;
+		const draw = renderer(canvas)?.draw;
+		if (!draw) return;
+		let frame = 0;
+		let previous = 0;
+		let release = 0;
+		// A burst of touch events needs only the latest pose for the next paint.
+		render = () => {
+			if (!frame) frame = requestAnimationFrame(animate);
 		};
-		motion.addEventListener('change', stop);
-		const scene = renderer(canvas);
-
-		render = () => scene?.draw(x, y, wave);
+		const animate = (now: number) => {
+			frame = 0;
+			const elapsed = previous ? Math.max(0, Math.min(now - previous, 60)) : 0;
+			previous = now;
+			if (playing && pointer === null) {
+				x += elapsed * 0.00008;
+				wave += elapsed * 0.00082;
+			}
+			if (motion.matches) lens.strength = 0;
+			else if (pointer !== null) {
+				lens.strength = 1;
+				release = 0;
+			} else if (lens.strength) {
+				release += elapsed;
+				lens.strength = Math.max(0, 1 - release / 250) ** 2;
+			}
+			draw(x, y, wave, lens);
+			ready = true;
+			if (pointer === null && (playing || lens.strength)) render();
+			else previous = 0;
+		};
+		function preference() {
+			playing = !motion.matches;
+			render();
+		}
+		motion.addEventListener('change', preference);
+		preference();
 		function resize() {
 			const size = Math.min(2048, Math.round(canvas.clientWidth * Math.max(2, devicePixelRatio)));
 			canvas.width = size;
 			canvas.height = Math.round(size * 1.25);
 			render();
-			ready = !!scene;
 		}
+		resize();
 		const observer = new ResizeObserver(resize);
 		observer.observe(canvas);
 		return () => {
+			cancelAnimationFrame(frame);
 			observer.disconnect();
-			motion.removeEventListener('change', stop);
+			motion.removeEventListener('change', preference);
 		};
 	});
 
-	$effect(() => {
-		if (!playing || !ready || pointer !== null) return;
-		let previous = performance.now();
-		let frame = requestAnimationFrame(animate);
-		function animate(now: number) {
-			const seconds = Math.max(0, Math.min(now - previous, 60)) / 1000;
-			previous = now;
-			x += seconds * 0.08;
-			wave += seconds * 0.82;
-			render();
-			frame = requestAnimationFrame(animate);
-		}
-		return () => cancelAnimationFrame(frame);
-	});
-
+	function track(event: PointerEvent) {
+		lastX = event.clientX;
+		lastY = event.clientY;
+		lens.x = (lastX - bounds.left) / bounds.width;
+		lens.y = (lastY - bounds.top) / bounds.height;
+		render();
+	}
 	function start(event: PointerEvent) {
 		if (pointer !== null || event.button !== 0) return;
 		canvas.setPointerCapture(event.pointerId);
 		pointer = event.pointerId;
-		lastX = event.clientX;
-		lastY = event.clientY;
+		bounds = canvas.getBoundingClientRect();
+		track(event);
 	}
 	function drag(event: PointerEvent) {
 		if (pointer !== event.pointerId) return;
-		const gain = 3 / canvas.clientWidth;
+		const gain = 3 / bounds.width;
 		x += (event.clientX - lastX) * gain;
 		y -= (event.clientY - lastY) * gain;
-		lastX = event.clientX;
-		lastY = event.clientY;
+		track(event);
+	}
+	function finish(event: PointerEvent) {
+		if (pointer !== event.pointerId) return;
+		pointer = null;
 		render();
 	}
 	function turn(event: KeyboardEvent) {
@@ -76,6 +102,7 @@
 		if (event.key === ' ' && event.target === document.body) {
 			event.preventDefault();
 			if (!event.repeat) playing = !playing;
+			render();
 			return;
 		}
 		switch (event.key) {
@@ -122,7 +149,7 @@
 			class:ready
 			onpointerdown={start}
 			onpointermove={drag}
-			onlostpointercapture={() => (pointer = null)}
+			onlostpointercapture={finish}
 			aria-label="A sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
 		></canvas>
 	</div>
