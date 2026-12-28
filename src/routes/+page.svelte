@@ -12,6 +12,7 @@
 	let about: HTMLElement;
 	let headerHeight = $state(44);
 	let photoFailed = $state(false);
+	let pressingPhoto = $state(false);
 	let stage: HTMLElement;
 	let closeup: HTMLDialogElement;
 	let thumbnail = $state<HTMLButtonElement>();
@@ -277,7 +278,7 @@
 		if (!(target instanceof HTMLCanvasElement)) {
 			if (
 				!(target instanceof HTMLElement) ||
-				target !== event.currentTarget ||
+				(target !== event.currentTarget && target.tagName !== 'HEADER') ||
 				event.pointerType !== 'touch' ||
 				about.matches(':popover-open')
 			)
@@ -432,6 +433,11 @@
 				<button
 					bind:this={thumbnail}
 					class="portrait"
+					class:pressed={pressingPhoto}
+					onpointerdown={(event) => (pressingPhoto = event.pointerType === 'touch')}
+					onpointerup={() => (pressingPhoto = false)}
+					onpointercancel={() => (pressingPhoto = false)}
+					onlostpointercapture={() => (pressingPhoto = false)}
 					aria-label="Enlarge portrait"
 					aria-haspopup="dialog"
 					onclick={enlarge}
@@ -704,6 +710,9 @@
 		cursor: zoom-in;
 		margin-bottom: 1.15em;
 		border-radius: 6px;
+	}
+	.portrait.pressed {
+		opacity: 0.8;
 	}
 	.portrait img,
 	dialog img {
