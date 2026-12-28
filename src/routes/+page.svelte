@@ -729,10 +729,21 @@
 		border-radius: inherit;
 		object-position: 50% 27%;
 	}
-	.portrait:focus-visible,
-	dialog button:focus-visible {
+	.portrait:focus-visible {
 		outline: 1px solid currentColor;
 		outline-offset: -2px;
+	}
+	dialog button:focus-visible::after {
+		content: 'Close';
+		position: absolute;
+		top: max(var(--edge), env(safe-area-inset-top));
+		right: calc(var(--space) + env(safe-area-inset-right));
+		padding: 10px;
+		border-radius: 6px;
+		background: #000b;
+		font-size: 1.0625rem;
+		text-decoration: underline 1px;
+		text-underline-offset: 0.3em;
 	}
 	dialog {
 		position: fixed;
