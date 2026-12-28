@@ -25,36 +25,35 @@
 	let photoFailed = $state(false);
 	let keyboard = $state(false);
 	let pressingPhoto = $state(false);
-	let stage: HTMLElement;
 	let closeup: HTMLDialogElement;
 	let thumbnail = $state<HTMLButtonElement>();
+	let photoFrame: HTMLSpanElement;
 	let fullPhoto: HTMLImageElement;
+	let stage: HTMLElement;
 
-	// Match the thumbnail's crop before expanding the same photo to fill the screen.
-	function measurePortrait() {
+	// Start with the same pixels as the thumbnail, including its object-position crop.
+	function matchThumbnail() {
 		if (!thumbnail) return;
-		const thumb = thumbnail.getBoundingClientRect();
+		const rect = thumbnail.getBoundingClientRect();
 		const ratio = 1600 / 1067;
-		const framed = matchMedia('(min-width: 900px) and (min-height: 560px)').matches;
-		const width = framed
-			? Math.min(stage.clientWidth * 0.86, stage.clientHeight * ratio * 0.84)
-			: Math.max(stage.clientWidth, stage.clientHeight * ratio);
-		const height = width / ratio;
-		const scale = Math.max(thumb.width / width, thumb.height / height);
-		const x = (width * scale - thumb.width) / 2;
-		const y = (height * scale - thumb.height) * 0.27;
-		const left = (stage.clientWidth - width) * (framed ? 0.5 : 0.38);
-		const top = (stage.clientHeight - height) * (framed ? 0.5 : 0.27);
-		const bottom = height * scale - thumb.height - y;
-		fullPhoto.style.setProperty(
-			'--start',
-			`translate(${thumb.left - x - left}px,${thumb.top - y - top}px) scale(${scale})`
-		);
-		fullPhoto.style.setProperty(
+		const width = stage.clientWidth;
+		const height = stage.clientHeight;
+		const framed = matchMedia('(orientation: portrait) and (max-width: 899px)').matches;
+		const expanded = framed
+			? Math.min(width * 0.94, height * 0.6) * 1.25 * ratio
+			: Math.min(width * 0.86, height * 0.84 * ratio);
+		const raw = Math.max(rect.width, rect.height * ratio);
+		const scale = raw / expanded;
+		const dx = rect.left + rect.width / 2 - width / 2;
+		const crop = raw / ratio - rect.height;
+		const dy = rect.top + rect.height / 2 + crop * 0.23 - height / 2;
+		fullPhoto.style.setProperty('--origin', `translate(${dx}px, ${dy}px) scale(${scale})`);
+		photoFrame.style.setProperty(
 			'--crop',
-			`inset(${y / scale}px ${x / scale}px ${bottom / scale}px round ${6 / scale}px)`
+			`inset(${rect.top}px ${width - rect.right}px ${height - rect.bottom}px ${rect.left}px round 6px)`
 		);
 	}
+
 	// Native light dismissal and history traversal both change the popover.
 	// Only record a step when the browser hasn't already taken it.
 	function aboutChanged() {
@@ -80,19 +79,32 @@
 		const overlay = page.state.overlay;
 		if (overlay && !about.matches(':popover-open')) about.showPopover();
 		const zoom = overlay === 'portrait' && !photoFailed;
-		if (zoom !== closeup.open) {
-			measurePortrait();
-			if (zoom) closeup.showModal();
-			else closeup.close();
+		if (zoom) {
+			if (!closeup.open) {
+				matchThumbnail();
+				closeup.showModal();
+			}
+		} else if (closeup.open) {
+			if (!overlay || keyboard) closeup.close();
+			else returnPortrait();
 		}
 		if (!overlay && about.matches(':popover-open')) about.hidePopover();
 	});
+
+	// Keep the image in the top layer until it reaches the thumbnail, including
+	// browsers where close() immediately discards the dialog's display transition.
+	async function returnPortrait() {
+		matchThumbnail();
+		const transitions = closeup.getAnimations({ subtree: true });
+		await Promise.allSettled(transitions.map((animation) => animation.finished));
+		if (page.state.overlay !== 'portrait' && closeup.open) closeup.close();
+	}
 
 	function enlarge() {
 		pushState('', { overlay: 'portrait' });
 	}
 	function dismiss() {
-		history.back();
+		if (page.state.overlay === 'portrait') history.back();
 	}
 	let copy: HTMLDivElement;
 	let ready = $state(false);
@@ -531,17 +543,20 @@
 				dismiss();
 			}}
 			bind:this={closeup}
+			class:expanded={page.state.overlay === 'portrait'}
 			aria-label="Portrait of Ólafur Bjarki"
 		>
 			<button aria-label="Close portrait" onclick={dismiss}>
-				<img
-					bind:this={fullPhoto}
-					src={portrait}
-					width="1600"
-					height="1067"
-					loading="lazy"
-					alt="Ólafur in profile in the blue evening light."
-				/>
+				<span class="frame" bind:this={photoFrame}>
+					<img
+						src={portrait}
+						width="1600"
+						height="1067"
+						loading="lazy"
+						bind:this={fullPhoto}
+						alt="Ólafur in profile in the blue evening light."
+					/>
+				</span>
 			</button>
 		</dialog>
 	</section>
@@ -799,19 +814,15 @@
 		outline: 1px solid currentColor;
 		outline-offset: -2px;
 	}
-	dialog button:focus-visible::after {
-		content: 'Close';
-		position: absolute;
-		top: max(var(--edge), env(safe-area-inset-top));
-		right: calc(var(--space) + env(safe-area-inset-right));
-		padding: 10px;
-		border-radius: 6px;
-		background: #000b;
-		font-size: 1.0625rem;
-		text-decoration: underline 1px;
-		text-underline-offset: 0.3em;
+	main.keyboard dialog button:focus-visible img {
+		outline: 1px solid currentColor;
+		outline-offset: 3px;
 	}
 	dialog {
+		/* Finish covering the thumbnail before revealing the second crop. */
+		--cover: 80ms;
+		--dismiss: 100ms;
+		--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 		position: fixed;
 		inset: 0;
 		margin: 0;
@@ -824,70 +835,101 @@
 		overflow: hidden;
 		background: transparent;
 		color: #dedee2;
-		transition:
-			display 200ms allow-discrete,
-			overlay 200ms allow-discrete;
-	}
-	dialog:not([open]),
-	dialog:not([open])::backdrop {
-		pointer-events: none;
 	}
 	dialog::backdrop {
 		background: black;
 		opacity: 0;
-		transition:
-			opacity 200ms ease-out,
-			display 200ms allow-discrete,
-			overlay 200ms allow-discrete;
+		transition: opacity 100ms var(--ease-out) var(--dismiss);
 	}
-	dialog[open]::backdrop {
+	dialog.expanded::backdrop {
 		opacity: 1;
+		transition: opacity var(--cover) var(--ease-out);
 	}
 	dialog button {
 		width: 100%;
 		height: 100%;
 		cursor: zoom-out;
 	}
-	dialog img {
+	.frame {
 		position: absolute;
-		left: 38%;
-		top: 27%;
-		max-width: none;
-		width: max(100vw, calc(100dvh * 1600 / 1067));
+		inset: 0;
+		display: grid;
+		place-items: center;
+		grid-template-columns: minmax(0, 1fr);
+		pointer-events: none;
+	}
+	dialog img {
+		width: min(86vw, calc(84dvh * 1600 / 1067));
 		height: auto;
-		translate: -38% -27%;
-		transform-origin: top left;
-		transform: var(--start);
-		clip-path: var(--crop);
-		transition:
-			transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
-			clip-path 200ms cubic-bezier(0.23, 1, 0.32, 1);
+		border-radius: 6px;
+		opacity: 0;
+		transition: opacity var(--dismiss) var(--ease-out);
 	}
-	dialog[open] img {
-		transform: none;
-		clip-path: inset(0 round 0);
-		transition-duration: 320ms;
-		transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-	}
-	@media (min-width: 900px) and (min-height: 560px) {
-		dialog[open]::backdrop {
-			opacity: 0.82;
-		}
+	@media (orientation: portrait) and (max-width: 899px) {
 		dialog img {
-			left: 50%;
-			top: 50%;
-			translate: -50% -50%;
-			width: min(86vw, calc(84dvh * 1600 / 1067));
-			border-radius: 6px;
+			width: min(94vw, 60dvh);
+			aspect-ratio: 4 / 5;
+			object-fit: cover;
+			object-position: 38% center;
 		}
+	}
+	dialog.expanded img {
+		opacity: 1;
+		transition: opacity 200ms var(--ease-out) var(--cover);
 	}
 	@starting-style {
-		dialog[open]::backdrop {
+		dialog.expanded::backdrop,
+		dialog.expanded img {
 			opacity: 0;
 		}
-		dialog[open] img {
-			transform: var(--start);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		main:not(.keyboard) #bio:has(dialog[open]) .portrait img {
+			opacity: 0;
+			transition: none;
+		}
+		main:not(.keyboard) dialog::backdrop {
+			transition: opacity 160ms 40ms var(--ease-out);
+		}
+		main:not(.keyboard) dialog.expanded::backdrop {
+			transition: opacity 200ms var(--ease-out);
+		}
+		main:not(.keyboard) .frame {
+			--width: min(86vw, calc(84dvh * 1600 / 1067));
+			--height: calc(var(--width) * 1067 / 1600);
 			clip-path: var(--crop);
+			transition: clip-path 200ms var(--ease-out);
+		}
+		main:not(.keyboard) dialog img {
+			max-width: none;
+			width: calc(var(--height) * 1600 / 1067);
+			aspect-ratio: 1600 / 1067;
+			opacity: 1;
+			transform: var(--origin);
+			transition: transform 200ms var(--ease-out);
+		}
+		main:not(.keyboard) dialog.expanded .frame {
+			clip-path: inset(calc(50% - var(--height) / 2) calc(50% - var(--width) / 2) round 6px);
+			transition-duration: 250ms;
+		}
+		main:not(.keyboard) dialog.expanded img {
+			/* Keep the face at 38% of the visible window. */
+			transform: translateX(calc((100% - var(--width)) * 0.12));
+			transition-duration: 250ms;
+		}
+		@media (orientation: portrait) and (max-width: 899px) {
+			main:not(.keyboard) .frame {
+				--width: min(94vw, 60dvh);
+				--height: calc(var(--width) * 1.25);
+			}
+		}
+		@starting-style {
+			main:not(.keyboard) dialog.expanded .frame {
+				clip-path: var(--crop);
+			}
+			main:not(.keyboard) dialog.expanded img {
+				transform: var(--origin);
+			}
 		}
 	}
 	#bio p:first-of-type {
@@ -954,9 +996,6 @@
 		transition: none;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		dialog,
-		dialog::backdrop,
-		dialog img,
 		.orb,
 		main:has(:popover-open) .orb,
 		#bio,
