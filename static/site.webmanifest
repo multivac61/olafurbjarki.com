@@ -1,0 +1,13 @@
+{
+  "name": "Ólafur Bjarki",
+  "short_name": "Ólafur Bjarki",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    { "src": "/orbit-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/orbit-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/orbit-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

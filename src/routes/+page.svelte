@@ -1,7 +1,91 @@
 <script lang="ts">
-	import { renderer } from '$lib/sphere';
+	import { onMount, tick } from 'svelte';
+	import { pushState } from '$app/navigation';
+	import { page } from '$app/state';
+	import portrait from '$lib/blue-hour.jpg';
+	import { renderer, type Pulse } from '$lib/sphere';
 
+	const site = 'https://olafurbjarki.com/';
+	const description =
+		'An interactive sphere by Ólafur Bjarki, musician and instrument maker at Genki.';
+	const imageAlt =
+		'A sphere of red, green and blue rings unravels into loose strands against black.';
+
+	let orb: HTMLDivElement;
 	let about: HTMLElement;
+	let headerHeight = $state(44);
+	let photoFailed = $state(false);
+	let keyboard = $state(false);
+	let pressingPhoto = $state(false);
+	let stage: HTMLElement;
+	let closeup: HTMLDialogElement;
+	let thumbnail = $state<HTMLButtonElement>();
+	let fullPhoto: HTMLImageElement;
+
+	// Match the thumbnail's crop before expanding the same photo to fill the screen.
+	function measurePortrait() {
+		if (!thumbnail) return;
+		const thumb = thumbnail.getBoundingClientRect();
+		const ratio = 1600 / 1067;
+		const framed = matchMedia('(min-width: 900px) and (min-height: 560px)').matches;
+		const width = framed
+			? Math.min(stage.clientWidth * 0.86, stage.clientHeight * ratio * 0.84)
+			: Math.max(stage.clientWidth, stage.clientHeight * ratio);
+		const height = width / ratio;
+		const scale = Math.max(thumb.width / width, thumb.height / height);
+		const x = (width * scale - thumb.width) / 2;
+		const y = (height * scale - thumb.height) * 0.27;
+		const left = (stage.clientWidth - width) * (framed ? 0.5 : 0.38);
+		const top = (stage.clientHeight - height) * (framed ? 0.5 : 0.27);
+		const bottom = height * scale - thumb.height - y;
+		fullPhoto.style.setProperty(
+			'--start',
+			`translate(${thumb.left - x - left}px,${thumb.top - y - top}px) scale(${scale})`
+		);
+		fullPhoto.style.setProperty(
+			'--crop',
+			`inset(${y / scale}px ${x / scale}px ${bottom / scale}px round ${6 / scale}px)`
+		);
+	}
+	// Native light dismissal and history traversal both change the popover.
+	// Only record a step when the browser hasn't already taken it.
+	function aboutChanged() {
+		copy.scrollTop = 0;
+		render();
+		if (about.matches(':popover-open')) {
+			if (!page.state.overlay) pushState('', { overlay: 'about' });
+		} else if (page.state.overlay === 'about') {
+			history.back();
+		}
+	}
+
+	// A native popover can already be open when the client finishes loading.
+	let historyReady = $state(false);
+	onMount(async () => {
+		await tick();
+		if (about.matches(':popover-open')) aboutChanged();
+		historyReady = true;
+	});
+
+	$effect(() => {
+		if (!historyReady) return;
+		const overlay = page.state.overlay;
+		if (overlay && !about.matches(':popover-open')) about.showPopover();
+		const zoom = overlay === 'portrait' && !photoFailed;
+		if (zoom !== closeup.open) {
+			measurePortrait();
+			if (zoom) closeup.showModal();
+			else closeup.close();
+		}
+		if (!overlay && about.matches(':popover-open')) about.hidePopover();
+	});
+
+	function enlarge() {
+		pushState('', { overlay: 'portrait' });
+	}
+	function dismiss() {
+		history.back();
+	}
 	let copy: HTMLDivElement;
 	let ready = $state(false);
 	let playing = false;
@@ -12,14 +96,16 @@
 	let lastX = 0,
 		lastY = 0;
 	let bounds: DOMRect;
+	let safe: DOMRect;
+	let dragArea: HTMLDivElement;
+	let atEdge = false;
 	let gpu = $state(true);
 	let rim: HTMLDivElement;
 	let vx = 0,
 		vy = 0,
 		lastTime = 0,
 		travel = 0;
-	let focus = 0;
-	const pulse = { x: 0, y: 0, age: 1 };
+	const pulses: Pulse[] = [];
 	const lens = { x: 0, y: 0, strength: 0, angle: 0, stretch: 0 };
 	let render = () => {};
 	function fallback() {
@@ -81,14 +167,12 @@
 		const animate = (now: number) => {
 			frame = 0;
 			const delta = previous ? now - previous : 0;
-			const target = +about.matches(':popover-open');
+			if (about.matches(':popover-open')) {
+				previous = 0;
+				return;
+			}
 			const active =
-				pointer !== null ||
-				pulse.age < 1 ||
-				lens.strength > 0 ||
-				focus !== target ||
-				vx !== 0 ||
-				vy !== 0;
+				pointer !== null || pulses.length > 0 || lens.strength > 0 || vx !== 0 || vy !== 0;
 			// Slow drift needs fewer paints than a gesture.
 			if (!active && playing && delta > 0 && delta < 1000 / 30 - 1) {
 				render();
@@ -112,37 +196,41 @@
 			}
 			if (motion.matches || !playing) {
 				vx = vy = lens.strength = lens.stretch = 0;
-				pulse.age = 1;
-				focus = target;
+				pulses.length = 0;
 			} else {
-				focus += (target - focus) * (1 - Math.exp(-dt / 78));
-				if (Math.abs(target - focus) < 0.01) focus = target;
-				pulse.age = Math.min(1, pulse.age + dt / 850);
+				for (const pulse of pulses) pulse.age += dt / 850;
+				while (pulses[0]?.age >= 1) pulses.shift();
 				if (pointer !== null) {
 					lens.strength = 1;
 					release = 0;
-				} else {
+				} else if (lens.strength) {
+					release += dt;
+					lens.strength = Math.max(0, 1 - release / 250) ** 2;
+				}
+				// A finger resting against the bezel has no room to finish the swipe.
+				if (pointer === null || (atEdge && now - lastTime > 32)) {
 					const decay = Math.exp(-dt / 220);
 					x += vx * 220 * (1 - decay);
 					y += vy * 220 * (1 - decay);
 					vx *= decay;
 					vy *= decay;
 					if (Math.abs(vx) + Math.abs(vy) < 0.00004) vx = vy = 0;
-					if (lens.strength) {
-						release += dt;
-						lens.strength = Math.max(0, 1 - release / 250) ** 2;
-					}
 				}
 				lens.stretch *= Math.exp(-dt / 100);
 				if (lens.stretch < 0.002) lens.stretch = 0;
 			}
-			draw(x, y, wave, lens, pulse, focus);
+			if (pointer !== null) positionLens();
+			draw(x, y, wave, lens, pulses);
 			if (lens.strength) {
 				rim.style.transform = `translate(${((lens.x - 0.5) * 100) / 0.288}%, ${((lens.y - 0.5) * 125) / 0.288}%) rotate(${lens.angle}rad) scale(${lens.strength * (1 + lens.stretch)},${lens.strength / (1 + lens.stretch * 0.6)})`;
 			}
 			rim.style.opacity = String(lens.strength);
 			ready = true;
-			if ((playing && pointer === null) || lens.stretch || pulse.age < 1 || focus !== target)
+			if (
+				(playing && (pointer === null || (atEdge && (vx || vy)))) ||
+				lens.stretch ||
+				pulses.length > 0
+			)
 				render();
 			else previous = 0;
 		};
@@ -155,7 +243,7 @@
 			previous = frame = 0;
 			if (document.hidden) {
 				vx = vy = 0;
-				pulse.age = 1;
+				pulses.length = 0;
 				lens.strength = 0;
 				pointer = null;
 			} else render();
@@ -166,7 +254,14 @@
 		node.addEventListener('webglcontextlost', fallback);
 		preference();
 		resize();
-		const observer = new ResizeObserver(resize);
+		const observer = new ResizeObserver(() => {
+			if (pointer !== null) {
+				bounds = orb.getBoundingClientRect();
+				safe = dragArea.getBoundingClientRect();
+			}
+			resize();
+		});
+		observer.observe(dragArea);
 		observer.observe(node);
 		return {
 			destroy() {
@@ -179,20 +274,57 @@
 			}
 		};
 	}
+	// Ease the glass toward the visible edge without limiting the rotation gesture.
+	function insetCenter(value: number, low: number, high: number, radius: number) {
+		const gap = radius + 4;
+		const room = (high - low) / 2 - gap;
+		if (room <= 0) return (low + high) / 2;
+		const ease = Math.min(room, radius * 0.4);
+		const distance = Math.min(value - low, high - value);
+		if (distance >= gap + ease) return value;
+		const inset = gap + ease * Math.exp((distance - gap) / ease);
+		return value < (low + high) / 2 ? low + inset : high - inset;
+	}
+	function positionLens() {
+		const view = window.visualViewport;
+		const left = Math.max(safe.left, view?.offsetLeft ?? 0);
+		const top = Math.max(safe.top, view?.offsetTop ?? 0);
+		const right = Math.min(safe.right, view ? view.offsetLeft + view.width : innerWidth);
+		const bottom = Math.min(safe.bottom, view ? view.offsetTop + view.height : innerHeight);
+		const radius = bounds.width * 0.144;
+		const long = radius * (1 + lens.stretch);
+		const short = radius / (1 + lens.stretch * 0.6);
+		const cos = Math.cos(lens.angle),
+			sin = Math.sin(lens.angle);
+		const rx = Math.hypot(long * cos, short * sin);
+		const ry = Math.hypot(long * sin, short * cos);
+		lens.x = (insetCenter(lastX, left, right, rx) - bounds.left) / bounds.width;
+		lens.y = (insetCenter(lastY, top, bottom, ry) - bounds.top) / bounds.height;
+	}
 	function track(event: PointerEvent) {
 		lastTime = event.timeStamp;
 		lastX = event.clientX;
 		lastY = event.clientY;
-		lens.x = (lastX - bounds.left) / bounds.width;
-		lens.y = (lastY - bounds.top) / bounds.height;
 		render();
 	}
 	function start(event: PointerEvent) {
-		if (pointer !== null || event.button !== 0) return;
-		const canvas = event.currentTarget as HTMLCanvasElement;
-		canvas.setPointerCapture(event.pointerId);
+		keyboard = false;
+		if (!ready || pointer !== null || event.button !== 0 || !event.isPrimary) return;
+		const target = event.target;
+		if (!(target instanceof HTMLCanvasElement)) {
+			if (
+				!(target instanceof HTMLElement) ||
+				(target !== event.currentTarget && target.tagName !== 'HEADER') ||
+				event.pointerType !== 'touch' ||
+				about.matches(':popover-open')
+			)
+				return;
+		}
+		target.setPointerCapture(event.pointerId);
+		atEdge = false;
 		pointer = event.pointerId;
-		bounds = canvas.getBoundingClientRect();
+		bounds = orb.getBoundingClientRect();
+		safe = dragArea.getBoundingClientRect();
 		vx = vy = travel = lens.stretch = 0;
 		track(event);
 	}
@@ -204,6 +336,13 @@
 		const distance = Math.hypot(dx, dy);
 		if (!distance) return;
 		travel += distance;
+		atEdge =
+			event.pointerType === 'touch' &&
+			travel >= 6 &&
+			((dx < 0 && event.clientX <= 12) ||
+				(dx > 0 && event.clientX >= innerWidth - 12) ||
+				(dy < 0 && event.clientY <= 12) ||
+				(dy > 0 && event.clientY >= innerHeight - 12));
 		const dt = Math.max(4, event.timeStamp - lastTime);
 		const weight = 1 - Math.exp(-dt / 32);
 		const speed = Math.min(1, distance / dt);
@@ -219,14 +358,21 @@
 		if (pointer !== event.pointerId) return;
 		pointer = null;
 		if (event.type === 'pointerup' && travel < 6) {
-			pulse.x = lens.x;
-			pulse.y = lens.y;
-			pulse.age = 0;
+			// Keep rapid clicks independent while bounding the work per strand.
+			if (pulses.length >= 6) pulses.shift();
+			pulses.push({
+				x: (lastX - bounds.left) / bounds.width,
+				y: (lastY - bounds.top) / bounds.height,
+				age: 0
+			});
 		}
-		if (event.type !== 'pointerup' || travel < 6 || event.timeStamp - lastTime > 75) vx = vy = 0;
+		if (!atEdge && (event.type !== 'pointerup' || travel < 6 || event.timeStamp - lastTime > 75))
+			vx = vy = 0;
+		atEdge = false;
 		render();
 	}
 	function turn(event: KeyboardEvent) {
+		if (['Enter', ' ', 'Escape'].includes(event.key)) keyboard = true;
 		if (!ready || about.matches(':popover-open')) return;
 		if (event.key === ' ' && event.target === document.body) {
 			event.preventDefault();
@@ -257,45 +403,52 @@
 
 <svelte:head>
 	<title>Ólafur Bjarki</title>
-	<meta
-		name="description"
-		content="An interactive sphere by Ólafur Bjarki, musician and instrument maker at Genki."
-	/>
+	<link rel="canonical" href={site} />
+	<meta name="description" content={description} />
 	<meta property="og:type" content="website" />
+	<meta property="og:url" content={site} />
 	<meta property="og:title" content="Ólafur Bjarki" />
-	<meta
-		property="og:description"
-		content="Musician and instrument maker at Genki. Explore an interactive sphere of RGB lines."
-	/>
-	<meta property="og:image" content="https://olafurbjarki.com/sphere.png" />
+	<meta property="og:description" content={description} />
+	<meta property="og:image" content={site + 'sphere.png?v=2'} />
+	<meta property="og:image:type" content="image/png" />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
-	<meta
-		property="og:image:alt"
-		content="Ólafur Bjarki beside a sphere of unraveling red, green and blue rings."
-	/>
+	<meta property="og:image:alt" content={imageAlt} />
+	<meta property="og:image" content={site + 'sphere-square.png'} />
+	<meta property="og:image:type" content="image/png" />
+	<meta property="og:image:width" content="800" />
+	<meta property="og:image:height" content="800" />
+	<meta property="og:image:alt" content={imageAlt} />
 	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Ólafur Bjarki" />
+	<meta name="twitter:description" content={description} />
+	<meta name="twitter:image" content={site + 'sphere-wide.png'} />
+	<meta name="twitter:image:alt" content={imageAlt} />
 	<meta name="theme-color" content="#000000" />
 </svelte:head>
 <svelte:window onkeydown={turn} />
 
-<main>
-	<header>
+<main
+	bind:this={stage}
+	class:keyboard
+	onpointerdown={start}
+	onpointermove={drag}
+	onpointerup={finish}
+	onpointercancel={finish}
+	onlostpointercapture={finish}
+>
+	<div class="safe-area" bind:this={dragArea}></div>
+	<header bind:clientHeight={headerHeight}>
 		<h1>Ólafur Bjarki</h1>
 		<button popovertarget="bio">
 			<span>About</span><span>Close</span>
 		</button>
 	</header>
-	<div class="orb">
+	<div class="orb" bind:this={orb}>
 		{#key gpu}
 			<canvas
 				use:scene
 				class:ready
-				onpointerdown={start}
-				onpointermove={drag}
-				onpointerup={finish}
-				onpointercancel={finish}
-				onlostpointercapture={finish}
 				aria-label="A sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
 			></canvas>
 		{/key}
@@ -304,35 +457,81 @@
 	<section
 		popover="auto"
 		id="bio"
+		style:--header={headerHeight + 'px'}
+		class:textOnly={photoFailed}
 		bind:this={about}
 		aria-label="About Ólafur Bjarki"
-		ontoggle={() => {
-			copy.scrollTop = 0;
-			render();
-		}}
+		ontoggle={aboutChanged}
 	>
 		<div class="copy" bind:this={copy}>
-			<p>
-				I make instruments at
-				<a href="https://genki.is">Genki</a>. We built
-				<a href="https://www.youtube.com/watch?v=2c85TVuPOm4">Katla</a>, a polyphonic synthesizer
-				inspired by Icelandic volcanoes, and
-				<a href="https://www.youtube.com/watch?v=8MNToJ-3vSw">Wave</a>, a ring for&nbsp;musicians.
-			</p>
-			<p>
-				I’ve released <a href="https://open.spotify.com/artist/4WGn9awkSk0kpJyAuTjuwq"
-					>my own music</a
-				>, sung in <a href="https://music.youtube.com/channel/UCRZreIpmPcDACs6TKnRXOmg">choirs</a>,
-				performed <a href="https://www.improvisland.is/">improv</a> and published
-				<a href="https://pure.qub.ac.uk/en/prizes/dafx-best-paper-award">research</a>.
-			</p>
-			<p>
-				I explore <a href="https://x.com/olafurbogason/status/1638518966980157440"
-					>human-computer interaction</a
-				>, build <a href="https://hvaderibio.is">websites</a> and write
-				<a href="https://github.com/multivac61/fod-oracle">tools for&nbsp;Nix</a>.
-			</p>
+			{#if !photoFailed}
+				<button
+					bind:this={thumbnail}
+					class="portrait"
+					class:pressed={pressingPhoto}
+					onpointerdown={(event) => (pressingPhoto = event.pointerType === 'touch')}
+					onpointerup={() => (pressingPhoto = false)}
+					onpointercancel={() => (pressingPhoto = false)}
+					onlostpointercapture={() => (pressingPhoto = false)}
+					aria-label="Enlarge portrait"
+					aria-haspopup="dialog"
+					onclick={enlarge}
+				>
+					<img
+						src={portrait}
+						width="1600"
+						height="1067"
+						loading="lazy"
+						decoding="async"
+						onerror={() => (photoFailed = true)}
+						alt="Ólafur in profile beside a snow-covered road under a blue sky."
+					/>
+				</button>
+			{/if}
+			<div>
+				<p>
+					I make instruments at
+					<a href="https://genki.is">Genki</a>. We built
+					<a href="https://www.youtube.com/watch?v=2c85TVuPOm4">Katla</a>, a polyphonic synthesizer
+					inspired by Icelandic volcanoes, and
+					<a href="https://www.youtube.com/watch?v=8MNToJ-3vSw">Wave</a>, a ring for&nbsp;musicians.
+				</p>
+				<p>
+					I’ve released <a href="https://open.spotify.com/artist/4WGn9awkSk0kpJyAuTjuwq"
+						>my own music</a
+					>, sung in
+					<a href="https://music.youtube.com/channel/UCRZreIpmPcDACs6TKnRXOmg">choirs</a>, performed
+					<a href="https://www.improvisland.is/">improv</a>
+					and published
+					<a href="https://pure.qub.ac.uk/en/prizes/dafx-best-paper-award">research</a>.
+				</p>
+				<p>
+					I explore <a href="https://x.com/olafurbogason/status/1638518966980157440"
+						>human-computer interaction</a
+					>, build <a href="https://hvaderibio.is">websites</a> and write
+					<a href="https://github.com/multivac61/fod-oracle">tools for&nbsp;Nix</a>.
+				</p>
+			</div>
 		</div>
+		<dialog
+			oncancel={(event) => {
+				event.preventDefault();
+				dismiss();
+			}}
+			bind:this={closeup}
+			aria-label="Portrait of Ólafur Bjarki"
+		>
+			<button aria-label="Close portrait" onclick={dismiss}>
+				<img
+					bind:this={fullPhoto}
+					src={portrait}
+					width="1600"
+					height="1067"
+					loading="lazy"
+					alt="Ólafur in profile in the blue evening light."
+				/>
+			</button>
+		</dialog>
 	</section>
 </main>
 
@@ -355,8 +554,23 @@
 		padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 		row-gap: 8px;
 		position: relative;
+		overflow: clip;
 		--space: clamp(18px, 3.6vw, 64px);
 		--edge: min(3.4vh, 36px);
+	}
+	.safe-area {
+		position: absolute;
+		inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+			env(safe-area-inset-left);
+		pointer-events: none;
+	}
+	main:not(:has(:popover-open)) {
+		touch-action: pinch-zoom;
+	}
+	@media (orientation: portrait) and (max-width: 600px) {
+		.orb {
+			translate: 0 min(3dvh, 26px);
+		}
 	}
 	header {
 		font-size: 1.0625rem;
@@ -369,6 +583,7 @@
 	}
 	h1 {
 		font: inherit;
+		overflow-wrap: anywhere;
 		margin-inline-start: -0.045em;
 	}
 	header button {
@@ -406,7 +621,7 @@
 			text-decoration-style: double;
 		}
 	}
-	button:active {
+	header button:active {
 		opacity: 0.65;
 	}
 
@@ -417,7 +632,9 @@
 		max-height: min(120vw, 80dvh);
 		aspect-ratio: 4 / 5;
 		position: relative;
-		transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+		transition:
+			opacity 200ms 65ms ease-out,
+			transform 250ms cubic-bezier(0.23, 1, 0.32, 1);
 		background: url('../lib/sphere.svg?inline') center / cover;
 	}
 	canvas {
@@ -429,6 +646,8 @@
 		pointer-events: none;
 		touch-action: pinch-zoom;
 		cursor: grab;
+		user-select: none;
+		-webkit-user-select: none;
 	}
 	canvas.ready {
 		opacity: 1;
@@ -463,15 +682,25 @@
 	}
 
 	main:has(:popover-open) .orb {
-		transform: translateY(calc(-28dvh + 22px)) scale(0.29);
+		opacity: 0;
+		transform: scale(0.96);
+		transition:
+			opacity 120ms ease-out,
+			transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	main:has(:popover-open) canvas.ready {
+		pointer-events: none;
 	}
 
 	#bio {
 		position: fixed;
-		inset: calc(35dvh + 22px) 0 auto;
-		margin: 0 auto;
-		width: min(89vw, 32rem);
-		max-height: calc(65dvh - 46px - env(safe-area-inset-bottom));
+		--top: calc(max(var(--edge), env(safe-area-inset-top)) + var(--header, 44px) + 16px);
+		--bottom: max(var(--edge), env(safe-area-inset-bottom));
+		inset: var(--top) env(safe-area-inset-right) var(--bottom) env(safe-area-inset-left);
+		margin: auto;
+		width: min(89vw, 33rem);
+		height: fit-content;
+		max-height: calc(100dvh - var(--top) - var(--bottom));
 		padding: 0;
 		border: none;
 		background: transparent;
@@ -485,7 +714,7 @@
 		transform: translateY(8px);
 		transition:
 			opacity 110ms ease-out,
-			transform 140ms ease-out,
+			transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
 			display 140ms allow-discrete,
 			overlay 140ms allow-discrete;
 	}
@@ -508,7 +737,125 @@
 		overscroll-behavior: contain;
 		padding: 4px;
 	}
-	#bio p:first-child {
+	.portrait {
+		display: block;
+		width: 100%;
+		height: auto;
+		aspect-ratio: 1.7;
+		cursor: zoom-in;
+		margin-bottom: 1.15em;
+		border-radius: 6px;
+	}
+	.portrait.pressed {
+		opacity: 0.8;
+	}
+	.portrait img,
+	dialog img {
+		background: url('../lib/portrait-preview.jpg?inline') 50% 27% / cover;
+	}
+	.portrait img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		border-radius: inherit;
+		object-position: 50% 27%;
+	}
+	.portrait:focus-visible {
+		outline: 1px solid currentColor;
+		outline-offset: -2px;
+	}
+	dialog button:focus-visible::after {
+		content: 'Close';
+		position: absolute;
+		top: max(var(--edge), env(safe-area-inset-top));
+		right: calc(var(--space) + env(safe-area-inset-right));
+		padding: 10px;
+		border-radius: 6px;
+		background: #000b;
+		font-size: 1.0625rem;
+		text-decoration: underline 1px;
+		text-underline-offset: 0.3em;
+	}
+	dialog {
+		position: fixed;
+		inset: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		width: 100%;
+		height: 100dvh;
+		max-width: none;
+		max-height: none;
+		overflow: hidden;
+		background: transparent;
+		color: #dedee2;
+		transition:
+			display 200ms allow-discrete,
+			overlay 200ms allow-discrete;
+	}
+	dialog:not([open]),
+	dialog:not([open])::backdrop {
+		pointer-events: none;
+	}
+	dialog::backdrop {
+		background: black;
+		opacity: 0;
+		transition:
+			opacity 200ms ease-out,
+			display 200ms allow-discrete,
+			overlay 200ms allow-discrete;
+	}
+	dialog[open]::backdrop {
+		opacity: 1;
+	}
+	dialog button {
+		width: 100%;
+		height: 100%;
+		cursor: zoom-out;
+	}
+	dialog img {
+		position: absolute;
+		left: 38%;
+		top: 27%;
+		max-width: none;
+		width: max(100vw, calc(100dvh * 1600 / 1067));
+		height: auto;
+		translate: -38% -27%;
+		transform-origin: top left;
+		transform: var(--start);
+		clip-path: var(--crop);
+		transition:
+			transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
+			clip-path 200ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	dialog[open] img {
+		transform: none;
+		clip-path: inset(0 round 0);
+		transition-duration: 320ms;
+		transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+	}
+	@media (min-width: 900px) and (min-height: 560px) {
+		dialog[open]::backdrop {
+			opacity: 0.82;
+		}
+		dialog img {
+			left: 50%;
+			top: 50%;
+			translate: -50% -50%;
+			width: min(86vw, calc(84dvh * 1600 / 1067));
+			border-radius: 6px;
+		}
+	}
+	@starting-style {
+		dialog[open]::backdrop {
+			opacity: 0;
+		}
+		dialog[open] img {
+			transform: var(--start);
+			clip-path: var(--crop);
+		}
+	}
+	#bio p:first-of-type {
 		font-size: 1.08em;
 		line-height: 1.45;
 		color: #dedee2;
@@ -533,30 +880,50 @@
 			text-decoration-color: #e2e2e6;
 		}
 	}
-	@media (min-height: 700px) and (orientation: portrait) {
-		main:has(:popover-open) .orb {
-			transform: translateY(-25dvh) scale(0.35);
-		}
-		#bio {
-			top: calc(40dvh + 8px);
-			max-height: calc(60dvh - 32px - env(safe-area-inset-bottom));
+	@media (max-height: 680px) {
+		.portrait {
+			aspect-ratio: 2.4;
 		}
 	}
-	@media (orientation: landscape) {
-		main:has(:popover-open) .orb {
-			transform: translateX(-24vw) scale(0.69);
-		}
+	@media (min-width: 900px), (orientation: landscape) and (max-height: 560px) {
 		#bio {
-			inset: max(80px, env(safe-area-inset-top)) auto max(40px, env(safe-area-inset-bottom)) auto;
-			margin: auto 0;
-			width: min(43vw, 33rem);
-			right: max(5vw, env(safe-area-inset-right), calc(25vw - 16.5rem));
-			max-height: calc(100dvh - 120px);
-			height: fit-content;
+			width: min(
+				89vw,
+				72rem,
+				calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 32px)
+			);
 		}
+		.copy {
+			display: grid;
+			grid-template-columns: 1.08fr 1fr;
+			gap: clamp(24px, 5vw, 80px);
+			align-items: center;
+		}
+		.portrait {
+			position: sticky;
+			top: 0;
+			bottom: 0;
+			max-height: calc(100dvh - var(--top) - var(--bottom) - 8px);
+			margin-bottom: 0;
+			aspect-ratio: 1600/1067;
+		}
+	}
+	#bio.textOnly {
+		width: min(89vw, 33rem);
+	}
+	.textOnly .copy {
+		display: block;
+	}
+	main.keyboard :is(.orb, #bio, dialog, dialog img),
+	main.keyboard dialog::backdrop {
+		transition: none;
 	}
 	@media (prefers-reduced-motion: reduce) {
+		dialog,
+		dialog::backdrop,
+		dialog img,
 		.orb,
+		main:has(:popover-open) .orb,
 		#bio,
 		#bio:popover-open {
 			transition: none;
