@@ -1,6 +1,16 @@
 import { canvasStrokes, gpuStrokes } from './strokes';
 const { sin, cos, PI } = Math;
 
+// Interpolate one cycle so the ripple calculation stays below pixel precision.
+const cycle = 2048;
+const sine = Float32Array.from({ length: cycle + 1 }, (_, i) => sin((i * 2 * PI) / cycle));
+function rippleSin(angle: number) {
+	const phase = angle * (cycle / (2 * PI));
+	const floor = Math.floor(phase);
+	const i = floor & (cycle - 1);
+	return sine[i] + (phase - floor) * (sine[i + 1] - sine[i]);
+}
+
 export type Lens = { x: number; y: number; strength: number; angle: number; stretch: number };
 export type Pulse = { x: number; y: number; age: number };
 
@@ -60,19 +70,25 @@ export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
 					0.52 + (0.95 + 0.04 * sin(wave * 0.76 + i)) * Math.sqrt(fall) + 0.07 * sin(phase) * loose;
 				const end = arc * (1 - loose * (0.27 + 0.23 * sin(phase)));
 				const steps = Math.ceil((arc + end) * samples);
+				// Rotate by the same angle for each sample instead of evaluating
+				// both trigonometric functions thousands of times per frame.
+				const step = (arc + end) / steps;
+				const turnX = cos(step),
+					turnY = sin(step);
+				let u = -r * sin(arc),
+					z = r * cos(arc);
 				for (let j = 0; j <= steps; j++) {
-					const t = -arc + ((arc + end) * j) / steps;
-					const u = r * sin(t);
 					// Fade the waves toward the horizon to preserve the round silhouette.
-					const front = r * height * cos(t) + pole * depth;
+					const front = z * height + pole * depth;
 					const ripple =
-						0.014 * sin(13 * u + latitude * 5 - wave) +
-						0.006 * sin(21 * u - 3 * latitude + wave * 1.4);
-					const v = r * depth * cos(t) - pole * height + r * front * ripple;
+						0.014 * rippleSin(13 * u + latitude * 5 - wave) +
+						0.006 * rippleSin(21 * u - 3 * latitude + wave * 1.4);
+					const v = z * depth - pole * height + r * front * ripple;
 					let px = u * horizontal - v * vertical;
 					let py = u * vertical + v * horizontal;
 					// Let the lower strokes peel away, then hook back at their tips.
 					if (loose > 0) {
+						const t = -arc + step * j;
 						const start = Math.min(0.76, arc);
 						const s = Math.max(0, (t + start) / (end + start));
 						const blend = loose * (2 - loose) * s * s;
@@ -106,6 +122,9 @@ export function renderer(canvas: HTMLCanvasElement, gpu: boolean) {
 					points[length++] = px;
 					points[length++] = py;
 					points[length++] = +(j === 0);
+					const next = u * turnX + z * turnY;
+					z = z * turnX - u * turnY;
+					u = next;
 				}
 			}
 			// Briefly align the channels once in a long drift cycle.

@@ -2,12 +2,12 @@
 
 @font-face {
 	font-family: Inter;
-	src: url('/fonts/inter.woff2') format('woff2');
-	font-weight: 100 900;
-	font-display: swap;
+	src: url('/fonts/inter-regular.woff2') format('woff2');
+	font-weight: 400;
+	font-display: block;
 }
 
-/* Match the width of the name in Inter during a cold font load. */
+/* Keep the header size close to Inter if the font request fails. */
 @font-face {
 	font-family: 'Inter fallback';
 	src: local('Arial');
