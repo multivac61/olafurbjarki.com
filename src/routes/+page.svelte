@@ -261,6 +261,20 @@
 		name="description"
 		content="An interactive sphere by Ólafur Bjarki, musician and instrument maker at Genki."
 	/>
+	<meta property="og:type" content="website" />
+	<meta property="og:title" content="Ólafur Bjarki" />
+	<meta
+		property="og:description"
+		content="Musician and instrument maker at Genki. Explore an interactive sphere of RGB lines."
+	/>
+	<meta property="og:image" content="https://olafurbjarki.com/sphere.png" />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta
+		property="og:image:alt"
+		content="Ólafur Bjarki beside a sphere of unraveling red, green and blue rings."
+	/>
+	<meta name="twitter:card" content="summary_large_image" />
 	<meta name="theme-color" content="#000000" />
 </svelte:head>
 <svelte:window onkeydown={turn} />
