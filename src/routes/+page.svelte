@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { renderer } from '$lib/sphere';
 
-	let canvas: HTMLCanvasElement;
 	let about: HTMLElement;
 	let copy: HTMLDivElement;
 	let ready = $state(false);
@@ -14,64 +12,135 @@
 	let lastX = 0,
 		lastY = 0;
 	let bounds: DOMRect;
-	const lens = { x: 0, y: 0, strength: 0 };
-	let render = () => {};
 
-	onMount(() => {
-		const motion = matchMedia('(prefers-reduced-motion: reduce)');
-		const draw = renderer(canvas)?.draw;
+	let rim: HTMLDivElement;
+	let vx = 0,
+		vy = 0,
+		lastTime = 0,
+		travel = 0;
+	let focus = 0;
+	const pulse = { x: 0, y: 0, age: 1 };
+	const lens = { x: 0, y: 0, strength: 0, angle: 0, stretch: 0 };
+	let render = () => {};
+	function scene(node: HTMLCanvasElement) {
+		const draw = renderer(node)?.draw;
 		if (!draw) return;
-		let frame = 0;
-		let previous = 0;
-		let release = 0;
-		// A burst of touch events needs only the latest pose for the next paint.
+		const motion = matchMedia('(prefers-reduced-motion: reduce)');
+		let frame = 0,
+			previous = 0,
+			release = 0;
+		let density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+		function densityChange() {
+			density = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+			density.addEventListener('change', densityChange, { once: true });
+			resize();
+		}
+		const resize = () => {
+			const size = Math.max(
+				1,
+				Math.round(Math.min(2048, node.clientWidth * Math.max(2, devicePixelRatio)))
+			);
+			if (node.width !== size) {
+				previous = 0;
+				node.width = size;
+				node.height = Math.round(size * 1.25);
+			}
+			render();
+		};
 		render = () => {
-			if (!frame) frame = requestAnimationFrame(animate);
+			if (!frame && !document.hidden) frame = requestAnimationFrame(animate);
 		};
 		const animate = (now: number) => {
 			frame = 0;
-			const elapsed = previous ? Math.max(0, Math.min(now - previous, 60)) : 0;
+			const delta = previous ? now - previous : 0;
+			const target = +about.matches(':popover-open');
+			const active =
+				pointer !== null ||
+				pulse.age < 1 ||
+				lens.strength > 0 ||
+				focus !== target ||
+				vx !== 0 ||
+				vy !== 0;
+			// Slow drift needs fewer paints than a gesture.
+			if (!active && playing && delta > 0 && delta < 1000 / 30 - 1) {
+				render();
+				return;
+			}
+			const dt = Math.min(64, Math.max(0, delta));
 			previous = now;
 			if (playing && pointer === null) {
-				x += elapsed * 0.00008;
-				wave += elapsed * 0.00082;
+				x += dt * 0.00008;
+				wave += dt * 0.00082;
 			}
-			if (motion.matches) lens.strength = 0;
-			else if (pointer !== null) {
-				lens.strength = 1;
-				release = 0;
-			} else if (lens.strength) {
-				release += elapsed;
-				lens.strength = Math.max(0, 1 - release / 250) ** 2;
+			if (motion.matches || !playing) {
+				vx = vy = lens.strength = lens.stretch = 0;
+				pulse.age = 1;
+				focus = target;
+			} else {
+				focus += (target - focus) * (1 - Math.exp(-dt / 78));
+				if (Math.abs(target - focus) < 0.01) focus = target;
+				pulse.age = Math.min(1, pulse.age + dt / 850);
+				if (pointer !== null) {
+					lens.strength = 1;
+					release = 0;
+				} else {
+					const decay = Math.exp(-dt / 220);
+					x += vx * 220 * (1 - decay);
+					y += vy * 220 * (1 - decay);
+					vx *= decay;
+					vy *= decay;
+					if (Math.abs(vx) + Math.abs(vy) < 0.00004) vx = vy = 0;
+					if (lens.strength) {
+						release += dt;
+						lens.strength = Math.max(0, 1 - release / 250) ** 2;
+					}
+				}
+				lens.stretch *= Math.exp(-dt / 100);
+				if (lens.stretch < 0.002) lens.stretch = 0;
 			}
-			draw(x, y, wave, lens);
+			draw(x, y, wave, lens, pulse, focus);
+			if (lens.strength) {
+				rim.style.transform = `translate(${((lens.x - 0.5) * 100) / 0.288}%, ${((lens.y - 0.5) * 125) / 0.288}%) rotate(${lens.angle}rad) scale(${lens.strength * (1 + lens.stretch)},${lens.strength / (1 + lens.stretch * 0.6)})`;
+			}
+			rim.style.opacity = String(lens.strength);
 			ready = true;
-			if (pointer === null && (playing || lens.strength)) render();
+			if ((playing && pointer === null) || lens.stretch || pulse.age < 1 || focus !== target)
+				render();
 			else previous = 0;
 		};
 		function preference() {
 			playing = !motion.matches;
 			render();
 		}
-		motion.addEventListener('change', preference);
-		preference();
-		function resize() {
-			const size = Math.min(2048, Math.round(canvas.clientWidth * Math.max(2, devicePixelRatio)));
-			canvas.width = size;
-			canvas.height = Math.round(size * 1.25);
-			render();
+		function visibility() {
+			cancelAnimationFrame(frame);
+			previous = frame = 0;
+			if (document.hidden) {
+				vx = vy = 0;
+				pulse.age = 1;
+				lens.strength = 0;
+				pointer = null;
+			} else render();
 		}
+		density.addEventListener('change', densityChange, { once: true });
+		motion.addEventListener('change', preference);
+		document.addEventListener('visibilitychange', visibility);
+		preference();
 		resize();
 		const observer = new ResizeObserver(resize);
-		observer.observe(canvas);
-		return () => {
-			cancelAnimationFrame(frame);
-			observer.disconnect();
-			motion.removeEventListener('change', preference);
+		observer.observe(node);
+		return {
+			destroy() {
+				cancelAnimationFrame(frame);
+				observer.disconnect();
+				density.removeEventListener('change', densityChange);
+				motion.removeEventListener('change', preference);
+				document.removeEventListener('visibilitychange', visibility);
+			}
 		};
-	});
-
+	}
 	function track(event: PointerEvent) {
+		lastTime = event.timeStamp;
 		lastX = event.clientX;
 		lastY = event.clientY;
 		lens.x = (lastX - bounds.left) / bounds.width;
@@ -80,21 +149,41 @@
 	}
 	function start(event: PointerEvent) {
 		if (pointer !== null || event.button !== 0) return;
+		const canvas = event.currentTarget as HTMLCanvasElement;
 		canvas.setPointerCapture(event.pointerId);
 		pointer = event.pointerId;
 		bounds = canvas.getBoundingClientRect();
+		vx = vy = travel = lens.stretch = 0;
 		track(event);
 	}
 	function drag(event: PointerEvent) {
 		if (pointer !== event.pointerId) return;
 		const gain = 3 / bounds.width;
-		x += (event.clientX - lastX) * gain;
-		y -= (event.clientY - lastY) * gain;
+		const dx = event.clientX - lastX,
+			dy = event.clientY - lastY;
+		const distance = Math.hypot(dx, dy);
+		if (!distance) return;
+		travel += distance;
+		const dt = Math.max(4, event.timeStamp - lastTime);
+		const weight = 1 - Math.exp(-dt / 32);
+		const speed = Math.min(1, distance / dt);
+		lens.angle = Math.atan2(dy, dx);
+		lens.stretch = 0.28 * speed;
+		x += dx * gain;
+		y -= dy * gain;
+		vx += ((dx / distance) * speed * 0.003 - vx) * weight;
+		vy += ((-dy / distance) * speed * 0.003 - vy) * weight;
 		track(event);
 	}
 	function finish(event: PointerEvent) {
 		if (pointer !== event.pointerId) return;
 		pointer = null;
+		if (event.type === 'pointerup' && travel < 6) {
+			pulse.x = lens.x;
+			pulse.y = lens.y;
+			pulse.age = 0;
+		}
+		if (event.type !== 'pointerup' || travel < 6 || event.timeStamp - lastTime > 75) vx = vy = 0;
 		render();
 	}
 	function turn(event: KeyboardEvent) {
@@ -145,13 +234,17 @@
 	</header>
 	<div class="orb">
 		<canvas
-			bind:this={canvas}
+			use:scene
 			class:ready
 			onpointerdown={start}
 			onpointermove={drag}
+			onpointerup={finish}
+			onpointercancel={finish}
 			onlostpointercapture={finish}
 			aria-label="A sphere with flowing lines of light. Drag or use arrow keys to rotate. Press Space to pause or resume."
 		></canvas>
+
+		<div class="rim" bind:this={rim}></div>
 	</div>
 	<section
 		popover="auto"
@@ -160,6 +253,7 @@
 		aria-label="About Ólafur Bjarki"
 		ontoggle={() => {
 			copy.scrollTop = 0;
+			render();
 		}}
 	>
 		<div class="copy" bind:this={copy}>
@@ -283,6 +377,22 @@
 	canvas.ready {
 		opacity: 1;
 		pointer-events: auto;
+	}
+	.rim {
+		position: absolute;
+		width: 28.8%;
+		aspect-ratio: 1;
+		left: 35.6%;
+		top: 38.48%;
+		border-radius: 50%;
+		pointer-events: none;
+		opacity: 0;
+		background: linear-gradient(155deg, #ffffffa8, #ffffff10 32%, #ffffff17 70%, #ccdfff77);
+		padding: 1px;
+		mask:
+			linear-gradient(black 0 0) content-box,
+			linear-gradient(black 0 0);
+		mask-composite: exclude;
 	}
 	canvas:active {
 		cursor: grabbing;
